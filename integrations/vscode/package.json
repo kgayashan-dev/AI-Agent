@@ -1,0 +1,19 @@
+{
+  "name": "nexora-vscode",
+  "displayName": "NEXORA AI ENGINEER",
+  "description": "Local offline autonomous AI software engineering extension connected to Nexora Server",
+  "version": "0.1.0",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": ["AI", "Programming Languages"],
+  "activationEvents": ["onCommand:nexora.ask", "onCommand:nexora.agent", "onCommand:nexora.review"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "nexora.ask", "title": "Nexora: Ask about Current File" },
+      { "command": "nexora.agent", "title": "Nexora: Run Autonomous Agent Task" },
+      { "command": "nexora.review", "title": "Nexora: Review Active File" }
+    ]
+  }
+}

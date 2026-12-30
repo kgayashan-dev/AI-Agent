@@ -1,0 +1,119 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { PermissionProfile } from '../types.js';
+
+const PROTECTED_PATH_PREFIXES = [
+  '/etc',
+  '/private/etc',
+  '/System',
+  '/usr',
+  '/bin',
+  '/sbin',
+  '/var/root',
+  '/private/var/root',
+  path.join(os.homedir(), '.ssh'),
+  path.join(os.homedir(), '.aws'),
+  path.join(os.homedir(), '.gnupg'),
+  'C:\\Windows',
+  'C:\\Program Files',
+];
+
+const BLOCKED_COMMAND_PATTERNS: Array<{ pattern: RegExp; reason: string; severity: 'block' | 'approve' }> = [
+  { pattern: /\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+\/(\s|$|\*)/i, reason: 'Root filesystem deletion is forbidden', severity: 'block' },
+  { pattern: /\b(mkfs|fdisk|diskutil\s+eraseDisk|format\s+[a-z]:)\b/i, reason: 'Disk formatting is forbidden', severity: 'block' },
+  { pattern: /:\(\)\s*\{\s*:\|:&\s*\};:/, reason: 'Fork bomb detected', severity: 'block' },
+  { pattern: /\b(sudo|su|doas|runas)\b/i, reason: 'Privileged elevation requires explicit approval', severity: 'approve' },
+  { pattern: /\b(curl|wget|iwr)\b.*\|\s*(sh|bash|zsh|pwsh|powershell)/i, reason: 'Piping remote script to shell requires approval', severity: 'approve' },
+  { pattern: /\b(npm\s+install\s+-g|pip\s+install|brew\s+install|apt-get\s+install|choco\s+install)\b/i, reason: 'Installing dependencies requires approval', severity: 'approve' },
+  { pattern: /\bgit\s+push\b/i, reason: 'Pushing to remote Git repository requires approval', severity: 'approve' },
+  { pattern: /\b(DROP\s+DATABASE|DROP\s+TABLE|TRUNCATE\s+TABLE)\b/i, reason: 'Destructive SQL operation requires approval', severity: 'approve' },
+  { pattern: /\b(rm\s+-rf|del\s+\/s|Remove-Item\s+.*-Recurse)\b/i, reason: 'Recursive deletion requires approval', severity: 'approve' },
+];
+
+export interface PathValidationResult {
+  allowed: boolean;
+  resolvedPath: string;
+  insideWorkspace: boolean;
+  isProtected: boolean;
+  reason?: string;
+}
+
+export async function validatePath(
+  targetPath: string,
+  workspaceRoot: string,
+): Promise<PathValidationResult> {
+  const rootResolved = await fs.realpath(workspaceRoot).catch(() => path.resolve(workspaceRoot));
+  const candidate = path.isAbsolute(targetPath)
+    ? path.resolve(targetPath)
+    : path.resolve(rootResolved, targetPath);
+
+  let resolvedPath = candidate;
+  try {
+    resolvedPath = await fs.realpath(candidate);
+  } catch {
+    // If file doesn't exist yet, resolve its nearest existing parent to catch symlink escapes
+    let parent = path.dirname(candidate);
+    while (parent !== path.dirname(parent)) {
+      try {
+        const realParent = await fs.realpath(parent);
+        resolvedPath = path.join(realParent, path.relative(parent, candidate));
+        break;
+      } catch {
+        parent = path.dirname(parent);
+      }
+    }
+  }
+
+  const rel = path.relative(rootResolved, resolvedPath);
+  const insideWorkspace = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+
+  const isProtected = PROTECTED_PATH_PREFIXES.some((prefix) =>
+    resolvedPath.toLowerCase().startsWith(prefix.toLowerCase()),
+  );
+
+  if (isProtected) {
+    return {
+      allowed: false,
+      resolvedPath,
+      insideWorkspace,
+      isProtected: true,
+      reason: `Protected system/credential path: ${resolvedPath}`,
+    };
+  }
+
+  return {
+    allowed: insideWorkspace,
+    resolvedPath,
+    insideWorkspace,
+    isProtected: false,
+    reason: insideWorkspace ? undefined : `Path is outside authorized workspace (${rootResolved})`,
+  };
+}
+
+export function inspectCommand(
+  command: string,
+  profile: PermissionProfile,
+): { allowed: boolean; requiresApproval: boolean; reason?: string } {
+  for (const rule of BLOCKED_COMMAND_PATTERNS) {
+    if (rule.pattern.test(command)) {
+      if (rule.severity === 'block') {
+        return { allowed: false, requiresApproval: false, reason: rule.reason };
+      }
+      return { allowed: true, requiresApproval: true, reason: rule.reason };
+    }
+  }
+
+  if (profile === 'read-only') {
+    const readOnlySafe = /^(ls|cat|head|tail|pwd|git\s+status|git\s+diff|git\s+log|rg|grep|find|which|echo)\b/i;
+    if (!readOnlySafe.test(command.trim())) {
+      return {
+        allowed: true,
+        requiresApproval: true,
+        reason: 'Command execution in read-only profile requires explicit approval',
+      };
+    }
+  }
+
+  return { allowed: true, requiresApproval: false };
+}

@@ -1,0 +1,38 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+dist-electron/
+build/
+out/
+*.tsbuildinfo
+
+# Local agent state & logs
+.nexora/
+*.log
+
+# Model weights & caches (never commit large weights)
+models/
+*.gguf
+*.bin
+*.safetensors
+*.onnx
+*.pt
+*.pth
+
+# Credentials & environment secrets
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+*.p12
+credentials.json
+
+# Python virtual environments
+.venv/
+venv/
+__pycache__/
+
+# OS artifacts
+.DS_Store
+Thumbs.db

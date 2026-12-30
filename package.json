@@ -1,0 +1,21 @@
+{
+  "name": "nexora-ai-engineer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NEXORA AI ENGINEER — Locally hosted autonomous AI software engineering platform",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm --workspace=@nexora/core run build && npm --workspace=@nexora/server run build && npm --workspace=@nexora/cli run build && npm --workspace=@nexora/desktop run build",
+    "test": "npm run test --workspaces --if-present",
+    "cli": "node packages/cli/dist/index.js",
+    "server": "node packages/server/dist/index.js",
+    "desktop:dev": "npm --workspace=apps/desktop run dev",
+    "desktop:build": "npm --workspace=apps/desktop run build"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
