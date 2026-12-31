@@ -11,7 +11,7 @@ out/
 *.log
 
 # Model weights & caches (never commit large weights)
-models/
+/models/
 *.gguf
 *.bin
 *.safetensors

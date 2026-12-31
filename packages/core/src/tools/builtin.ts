@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { ExecutionBroker } from './registry.js';
 import { computeUnifiedDiff } from './diff.js';
 import { validatePath } from '../security/sandbox.js';
+import { commandEnvironment, confinedCommand } from '../security/commandSandbox.js';
 import { RepositoryIndexer } from '../indexing/indexer.js';
 import { ArtifactManager } from '../artifacts/manager.js';
 import { createAndVerifyZip } from '../artifacts/zip.js';
@@ -76,6 +77,44 @@ export function registerBuiltinTools(
 
   broker.register({
     definition: {
+      name: 'create_directory',
+      description: 'Explicitly create a directory (and parent directories) inside the workspace.',
+      category: 'filesystem',
+      mutating: true,
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'Directory path to create' },
+        },
+        required: ['path'],
+      },
+    },
+    extractPaths: (args) => [String(args.path)],
+    describeAction: (args) => ({
+      operation: 'Create directory',
+      commandOrAction: `create_directory ${args.path}`,
+      reason: `Create directory ${args.path}`,
+      expectedChanges: `Creates directory ${args.path} on disk`,
+      securityImplications: 'Creates folder inside workspace',
+      reversible: true,
+    }),
+    handler: async (args, ctx) => {
+      const check = await validatePath(String(args.path), ctx.workspaceRoot);
+      const realRoot = await fs.realpath(ctx.workspaceRoot).catch(() => ctx.workspaceRoot);
+      const rel = path.relative(realRoot, check.resolvedPath) || '.';
+      await fs.mkdir(check.resolvedPath, { recursive: true });
+      return {
+        result: {
+          ok: true,
+          output: `Created directory ${rel}`,
+          durationMs: 0,
+        },
+      };
+    },
+  });
+
+  broker.register({
+    definition: {
       name: 'write_file',
       description: 'Create or overwrite a file in the workspace with full content.',
       category: 'filesystem',
@@ -100,7 +139,8 @@ export function registerBuiltinTools(
     }),
     handler: async (args, ctx) => {
       const check = await validatePath(String(args.path), ctx.workspaceRoot);
-      const rel = path.relative(ctx.workspaceRoot, check.resolvedPath);
+      const realRoot = await fs.realpath(ctx.workspaceRoot).catch(() => ctx.workspaceRoot);
+      const rel = path.relative(realRoot, check.resolvedPath);
       let before = '';
       let existed = true;
       try {
@@ -160,7 +200,8 @@ export function registerBuiltinTools(
     }),
     handler: async (args, ctx) => {
       const check = await validatePath(String(args.path), ctx.workspaceRoot);
-      const rel = path.relative(ctx.workspaceRoot, check.resolvedPath);
+      const realRoot = await fs.realpath(ctx.workspaceRoot).catch(() => ctx.workspaceRoot);
+      const rel = path.relative(realRoot, check.resolvedPath);
       const before = await fs.readFile(check.resolvedPath, 'utf-8');
       const target = String(args.target);
       const replacement = String(args.replacement);
@@ -174,7 +215,7 @@ export function registerBuiltinTools(
           },
         };
       }
-      const after = before.replace(target, replacement);
+      const after = before.replace(target, () => replacement);
       await fs.writeFile(check.resolvedPath, after, 'utf-8');
       await indexer?.indexFile(check.resolvedPath);
       const unifiedDiff = computeUnifiedDiff(rel, before, after);
@@ -224,7 +265,8 @@ export function registerBuiltinTools(
     }),
     handler: async (args, ctx) => {
       const check = await validatePath(String(args.path), ctx.workspaceRoot);
-      const rel = path.relative(ctx.workspaceRoot, check.resolvedPath);
+      const realRoot = await fs.realpath(ctx.workspaceRoot).catch(() => ctx.workspaceRoot);
+      const rel = path.relative(realRoot, check.resolvedPath);
       const before = await fs.readFile(check.resolvedPath, 'utf-8').catch(() => '');
       await fs.unlink(check.resolvedPath);
       indexer?.removeFile(check.resolvedPath);
@@ -312,14 +354,25 @@ export function registerBuiltinTools(
         cwd = check.resolvedPath;
       }
 
-      return new Promise((resolve) => {
-        const child = spawn(command, {
-          cwd,
-          shell: true,
-          env: process.env,
-        });
+      // A command the user approved may need the network or other folders; all others are confined.
+      const confined = ctx.userApproved ? null : await confinedCommand(command, ctx.workspaceRoot);
+      const posix = process.platform !== 'win32';
+      return new Promise((resolve, reject) => {
+        const options = { cwd, env: commandEnvironment(), detached: posix };
+        const child = confined ? spawn(confined.file, confined.args, options) : spawn(command, { ...options, shell: true });
         let stdout = '';
         let stderr = '';
+        const kill = () => {
+          try {
+            // The whole group: a shell's children would otherwise survive it.
+            if (posix && child.pid) process.kill(-child.pid, 'SIGKILL');
+            else child.kill('SIGKILL');
+          } catch {
+            // already gone
+          }
+        };
+        ctx.signal?.addEventListener('abort', kill, { once: true });
+        child.on('error', (err) => reject(err));
         child.stdout.on('data', (d) => {
           const s = d.toString();
           stdout += s;
@@ -331,6 +384,7 @@ export function registerBuiltinTools(
           ctx.onOutput?.('stderr', s);
         });
         child.on('close', (code) => {
+          ctx.signal?.removeEventListener('abort', kill);
           const combined = [
             `Exit code: ${code}`,
             stdout ? `STDOUT:\n${stdout.slice(-16000)}` : '',
@@ -443,11 +497,21 @@ export function registerBuiltinTools(
             items: { type: 'string' },
             description: 'Optional list of relative paths or names to exclude',
           },
+          requiredFiles: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Authoritative list of required files that must exist in the verified ZIP',
+          },
+          exactFiles: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Package exactly these relative paths and nothing else',
+          },
           compressionLevel: { type: 'number', description: 'ZIP compression level 0-9 (default 6)' },
           conversationId: { type: 'string', description: 'Associated conversation ID' },
           description: { type: 'string', description: 'Short description of the packaged artifact' },
         },
-        required: ['outputFilename'],
+        required: [],
       },
     },
     extractPaths: (args) => [
@@ -473,6 +537,8 @@ export function registerBuiltinTools(
         workspaceRoot: ctx.workspaceRoot,
         includedFiles: Array.isArray(args.includedFiles) ? args.includedFiles.map(String) : undefined,
         excludedFiles: Array.isArray(args.excludedFiles) ? args.excludedFiles.map(String) : undefined,
+        requiredFiles: Array.isArray(args.requiredFiles) ? args.requiredFiles.map(String) : undefined,
+        exactFiles: Array.isArray(args.exactFiles) ? args.exactFiles.map(String) : undefined,
         compressionLevel: typeof args.compressionLevel === 'number' ? args.compressionLevel : 6,
       });
 
@@ -494,7 +560,10 @@ export function registerBuiltinTools(
             conversationId: String(args.conversationId || ctx.sessionId),
             workspaceRoot: ctx.workspaceRoot,
             fileSize: zipRes.fileSize,
+            // The archive is intact. Whether the project in it is finished is decided by the caller,
+            // which then publishes the artifact.
             verificationStatus: 'verified',
+            artifactState: 'pending',
             sha256: zipRes.sha256,
             fileCount: zipRes.fileCount,
             entriesPreview: zipRes.entries,
@@ -508,7 +577,6 @@ export function registerBuiltinTools(
           ok: true,
           output: `Created and verified ${path.basename(zipRes.outputPath)} (${zipRes.fileCount} files, ${zipRes.fileSize} bytes, SHA-256: ${zipRes.sha256.slice(0, 12)}...)`,
           data: artifact,
-          filesModified: [path.relative(ctx.workspaceRoot, zipRes.outputPath)],
           durationMs: 0,
         },
       };

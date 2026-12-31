@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Archive, PanelRightClose, Search, X } from 'lucide-react';
+import { API } from '../api.js';
 import { ArtifactCard, ArtifactItem } from './ArtifactCard.js';
 
 interface ArtifactsPanelProps {
@@ -9,7 +10,6 @@ interface ArtifactsPanelProps {
   onRefresh: () => void;
 }
 
-const API = 'http://127.0.0.1:4242/api/v1';
 
 export const ArtifactsPanel: React.FC<ArtifactsPanelProps> = ({
   open,

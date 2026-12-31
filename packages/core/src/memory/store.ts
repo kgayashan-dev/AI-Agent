@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { ChatMessage, Checkpoint, FileDiff, OperatingMode, TaskPlan } from '../types.js';
+import { ChatMessage, Checkpoint, FileDiff, OperatingMode, ProjectSpecification, TaskPlan } from '../types.js';
 
 export interface SessionState {
   id: string;
@@ -18,6 +18,10 @@ export interface SessionState {
   artifactIds?: string[];
   compactedSummary?: string;
   activePlan?: TaskPlan;
+  activeProjectId?: string;
+  activeProjectRoot?: string;
+  activeProjectSlug?: string;
+  projectSpec?: ProjectSpecification;
   architectureDecisions: string[];
   completedWork: string[];
   outstandingTasks: string[];
@@ -118,17 +122,29 @@ export class MemoryStore {
   async saveSession(session: SessionState): Promise<void> {
     await this.init();
     session.updatedAt = new Date().toISOString();
-    await fs.writeFile(
-      path.join(this.sessionsDir, `${session.id}.json`),
-      JSON.stringify(session, null, 2),
-      'utf-8',
-    );
+    for (const m of session.messages) {
+      if (!m.id) m.id = `msg_${crypto.randomUUID()}`;
+    }
+    // Written beside the target and renamed, so a crash cannot leave a half-written conversation.
+    const target = path.join(this.sessionsDir, `${path.basename(session.id)}.json`);
+    const temp = `${target}.${process.pid}.${crypto.randomUUID().slice(0, 8)}.tmp`;
+    await fs.writeFile(temp, JSON.stringify(session, null, 2), 'utf-8');
+    await fs.rename(temp, target);
   }
 
   async getSession(sessionId: string): Promise<SessionState | null> {
     try {
       const raw = await fs.readFile(path.join(this.sessionsDir, `${sessionId}.json`), 'utf-8');
-      return JSON.parse(raw) as SessionState;
+      const s = JSON.parse(raw) as SessionState;
+      let changed = false;
+      for (const m of s.messages) {
+        if (!m.id) {
+          m.id = `msg_${crypto.randomUUID()}`;
+          changed = true;
+        }
+      }
+      if (changed) await this.saveSession(s);
+      return s;
     } catch {
       return null;
     }
@@ -186,27 +202,121 @@ export class MemoryStore {
     }
   }
 
+  async editMessage(
+    sessionId: string,
+    messageId: string,
+    newContent: string,
+    truncateAfter = false,
+  ): Promise<SessionState | null> {
+    const session = await this.getSession(sessionId);
+    if (!session) return null;
+    const idx = session.messages.findIndex((m) => m.id === messageId);
+    if (idx === -1) return null;
+    session.messages[idx] = { ...session.messages[idx], content: newContent };
+    if (truncateAfter) {
+      session.messages = session.messages.slice(0, idx + 1);
+    }
+    await this.saveSession(session);
+    return session;
+  }
+
+  async deleteMessage(
+    sessionId: string,
+    messageId: string,
+    scope: 'only' | 'pair' | 'from_here' = 'only',
+  ): Promise<SessionState | null> {
+    const session = await this.getSession(sessionId);
+    if (!session) return null;
+    const idx = session.messages.findIndex((m) => m.id === messageId);
+    if (idx === -1) return null;
+
+    const target = session.messages[idx];
+
+    if (scope === 'from_here') {
+      session.messages = session.messages.slice(0, idx);
+    } else if (scope === 'pair') {
+      if (target.role === 'user') {
+        let end = idx + 1;
+        while (end < session.messages.length && session.messages[end].role !== 'user') {
+          end++;
+        }
+        session.messages.splice(idx, end - idx);
+      } else {
+        // Assistant message: remove it and any immediately following tool results tied to its toolCalls
+        const callIds = new Set((target.toolCalls || []).map((t) => t.id));
+        session.messages = session.messages.filter(
+          (m, i) => i !== idx && !(m.role === 'tool' && m.toolCallId && callIds.has(m.toolCallId)),
+        );
+      }
+    } else {
+      // 'only': remove target and any orphaned tool results if target had toolCalls
+      const callIds = new Set((target.toolCalls || []).map((t) => t.id));
+      session.messages = session.messages.filter(
+        (m, i) => i !== idx && !(m.role === 'tool' && m.toolCallId && callIds.has(m.toolCallId)),
+      );
+    }
+
+    await this.saveSession(session);
+    return session;
+  }
+
+  async branchSession(sessionId: string, messageId: string): Promise<SessionState | null> {
+    const orig = await this.getSession(sessionId);
+    if (!orig) return null;
+    const idx = orig.messages.findIndex((m) => m.id === messageId);
+    if (idx === -1) return null;
+
+    const now = new Date().toISOString();
+    const branched: SessionState = {
+      id: crypto.randomUUID(),
+      title: `${orig.title} (Branch)`,
+      workspaceRoot: orig.workspaceRoot,
+      createdAt: now,
+      updatedAt: now,
+      pinned: false,
+      archived: false,
+      model: orig.model,
+      mode: orig.mode,
+      messages: orig.messages.slice(0, idx + 1).map((m) => ({
+        ...m,
+        id: `msg_${crypto.randomUUID()}`,
+      })),
+      diffs: [],
+      artifactIds: [],
+      compactedSummary: orig.compactedSummary,
+      architectureDecisions: [...orig.architectureDecisions],
+      completedWork: [],
+      outstandingTasks: [],
+    };
+
+    await this.saveSession(branched);
+    return branched;
+  }
+
   /**
-   * Compacts older conversation turns while preserving system instructions,
-   * architectural decisions, and the most recent messages.
+   * What the model sees of a conversation: recent messages in full, older ones as a short digest.
+   * The stored conversation is never shortened.
    */
-  compactMessages(session: SessionState, maxMessages = 24): void {
-    if (session.messages.length <= maxMessages) return;
-    const head = session.messages.slice(0, session.messages.length - maxMessages);
-    const tail = session.messages.slice(-maxMessages);
-    const summaryLines = head
+  contextWindow(session: SessionState, maxMessages = 24, maxChars = 24_000): { messages: ChatMessage[]; summary?: string } {
+    const all = session.messages;
+    let start = Math.max(0, all.length - maxMessages);
+    let size = 0;
+    for (let i = all.length - 1; i >= start; i--) {
+      size += all[i].content.length;
+      if (size > maxChars && i < all.length - 1) {
+        start = i + 1;
+        break;
+      }
+    }
+    // A window must not open with a tool result whose call was cut off.
+    while (start < all.length - 1 && all[start].role === 'tool') start++;
+    const digest = all
+      .slice(0, start)
       .filter((m) => m.role === 'user' || (m.role === 'assistant' && m.content.trim()))
+      .slice(-15)
       .map((m) => `[${m.role}]: ${m.content.slice(0, 220).replace(/\n+/g, ' ')}`);
-
-    session.compactedSummary = [
-      session.compactedSummary || '',
-      `--- Compacted ${head.length} earlier messages ---`,
-      ...summaryLines.slice(-15),
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    session.messages = tail;
+    const summary = [session.compactedSummary, ...digest].filter(Boolean).join('\n');
+    return { messages: all.slice(start), summary: summary || undefined };
   }
 
   async createCheckpoint(

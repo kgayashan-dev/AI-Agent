@@ -13,6 +13,7 @@ export function getDefaultConfig(): AppConfig {
     defaultModel: 'qwen2.5-coder:7b',
     autoModelRouting: true,
     autoExportZip: false,
+    outputRootDir: process.env.NEXORA_WORKSPACE_DIR || path.join(os.homedir(), 'NEXORA-Workspace'),
     taskModels: {
       coding: 'qwen2.5-coder:7b',
       math_reasoning: 'qwen3:8b',
@@ -25,7 +26,11 @@ export function getDefaultConfig(): AppConfig {
     permissionProfile: 'workspace-rw',
     maxAgentSteps: 20,
     maxRetries: 3,
-    dataDir: path.join(os.homedir(), '.nexora'),
+    orchestrationStrategy: 'auto',
+    maxConcurrentInferences: 1,
+    maxTotalAgents: 6,
+    maxDelegationDepth: 2,
+    dataDir: process.env.NEXORA_DATA_DIR || path.join(os.homedir(), '.nexora'),
   };
 }
 
@@ -35,6 +40,9 @@ export async function loadConfig(configPath?: string): Promise<AppConfig> {
   try {
     const raw = await fs.readFile(target, 'utf-8');
     const parsed = JSON.parse(raw) as Partial<AppConfig>;
+    // Explicit environment overrides exist for isolated test runs and must win over the saved file.
+    if (process.env.NEXORA_DATA_DIR) parsed.dataDir = defaults.dataDir;
+    if (process.env.NEXORA_WORKSPACE_DIR) parsed.outputRootDir = defaults.outputRootDir;
     return { ...defaults, ...parsed };
   } catch {
     return defaults;

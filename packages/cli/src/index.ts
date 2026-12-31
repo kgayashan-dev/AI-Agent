@@ -7,6 +7,8 @@ import {
   analyzeHardware,
   ApprovalDecision,
   ArtifactManager,
+  AssetManager,
+  buildInferenceSettings,
   evaluateModelCompatibility,
   ExecutionBroker,
   loadConfig,
@@ -17,6 +19,7 @@ import {
   OperatingMode,
   PermissionManager,
   recommendBestModel,
+  registerAssetTools,
   registerBrowserTools,
   registerBuiltinTools,
   RepositoryIndexer,
@@ -93,13 +96,18 @@ async function runSetup() {
   } else {
     console.log(`Model ${best.id} is already installed locally.`);
   }
+  rl.close();
+  if (!(await analyzeHardware(process.cwd())).installedOllamaModels.includes(best.id)) {
+    console.log('Nothing was changed: the default model stays as it was because the recommended one is not installed.');
+    return;
+  }
   config.defaultModel = best.id;
   await saveConfig(config);
-  rl.close();
   console.log('Setup saved. Nexora is ready for 100% offline operation.');
 }
 
-async function runAgentCommand(mode: OperatingMode, promptText: string) {
+/** Returns the conversation id, so that a chat can go on in the same conversation. */
+async function runAgentCommand(mode: OperatingMode, promptText: string, sessionId?: string, shared?: readline.Interface): Promise<string> {
   const config = await loadConfig();
   const permissions = new PermissionManager(config.dataDir);
   await permissions.init();
@@ -113,27 +121,24 @@ async function runAgentCommand(mode: OperatingMode, promptText: string) {
     console.log(`\n[DIFF ${diff.action.toUpperCase()}] ${diff.path}`);
   });
   registerBuiltinTools(broker, indexer, artifacts);
+  registerAssetTools(broker, new AssetManager(config.outputRootDir));
   registerBrowserTools(broker);
 
-  const orchestrator = new AgentOrchestrator(config, models, broker, memory, indexer);
-  const session = await memory.createSession(process.cwd(), promptText.slice(0, 48));
-  const rl = readline.createInterface({ input, output });
+  const orchestrator = new AgentOrchestrator(config, models, broker, memory, indexer, artifacts);
+  const session = (sessionId ? await memory.getSession(sessionId) : null) ?? (await memory.createSession(process.cwd(), promptText.slice(0, 48)));
+  const rl = shared ?? readline.createInterface({ input, output });
+  // Ctrl+C cancels the task and leaves a resumable record; pressed again it ends the program.
+  const abort = new AbortController();
+  const onInterrupt = () => abort.abort();
+  rl.once('SIGINT', onInterrupt);
+  process.once('SIGINT', onInterrupt);
 
   await orchestrator.run({
     session,
     userPrompt: promptText,
     mode,
-    settings: {
-      model: config.defaultModel,
-      backend: config.defaultBackend,
-      contextWindow: 32768,
-      temperature: 0.2,
-      maxTokens: 4096,
-      threads: os.cpus().length,
-      gpuLayers: -1,
-      stream: true,
-      promptCaching: true,
-    },
+    settings: buildInferenceSettings('coding', config.defaultModel, config.defaultBackend),
+    signal: abort.signal,
     requestApproval: (req) => promptApproval(rl, req),
     onEvent: (ev) => {
       if (ev.type === 'token') process.stdout.write((ev.payload as { text: string }).text);
@@ -149,8 +154,11 @@ async function runAgentCommand(mode: OperatingMode, promptText: string) {
     },
   });
 
-  rl.close();
+  rl.removeListener('SIGINT', onInterrupt);
+  process.removeListener('SIGINT', onInterrupt);
+  if (!shared) rl.close();
   console.log('\n');
+  return session.id;
 }
 
 async function main() {
@@ -170,6 +178,7 @@ Usage:
   nexora review                 Review current project for bugs & security issues
   nexora eval [model]           Run local coding model benchmark suite
   nexora eval-sinhala [model]   Run Sinhala grammar, translation & lyrics benchmark
+  nexora eval-e2e [model]       Run real end-to-end website + ZIP agent evaluation
 `);
     return;
   }
@@ -228,14 +237,79 @@ Usage:
     return;
   }
 
+  if (cmd === 'eval-e2e') {
+    const fs = await import('node:fs/promises');
+    const path = await import('node:path');
+    const loaded = await loadConfig();
+    const model = rest.find((a) => !a.startsWith('--')) || loaded.defaultModel;
+    const retain = rest.includes('--retain');
+    const tmp = retain
+      ? path.join(loaded.outputRootDir, 'Projects', `e2e-website-${Date.now()}`)
+      : await fs.mkdtemp(path.join(os.tmpdir(), 'nexora-e2e-'));
+    await fs.mkdir(tmp, { recursive: true });
+    const config = { ...loaded, outputRootDir: tmp };
+    const permissions = new PermissionManager(path.join(tmp, '.nexora'));
+    await permissions.init();
+    const memory = new MemoryStore(path.join(tmp, '.nexora'));
+    await memory.init();
+    const artifacts = new ArtifactManager(path.join(tmp, '.nexora'));
+    await artifacts.init();
+    const models = new ModelRegistry(config);
+    const indexer = new RepositoryIndexer(tmp);
+    const broker = new ExecutionBroker(permissions, memory);
+    registerBuiltinTools(broker, indexer, artifacts);
+    registerAssetTools(broker, new AssetManager(path.join(tmp, '.nexora')));
+
+    const orchestrator = new AgentOrchestrator(config, models, broker, memory, indexer, artifacts);
+    const session = await memory.createSession(tmp, 'E2E Website + ZIP');
+    const start = Date.now();
+    const res = await orchestrator.run({
+      session,
+      userPrompt: 'Create a functional business website in navy and white using HTML, CSS and JavaScript and package it into a downloadable ZIP file.',
+      mode: 'agent',
+      manualModel: model,
+      settings: buildInferenceSettings('coding', model, config.defaultBackend),
+      // Nobody is there to judge a request, so anything outside the project is refused.
+      requestApproval: async () => ({ scope: 'deny', decidedBy: 'policy' }),
+      onEvent: (ev) => {
+        if (ev.type === 'status' && (ev.payload as { message?: string }).message) {
+          console.log(`[STATUS] ${(ev.payload as { message: string }).message}`);
+        } else if (ev.type === 'tool_start') {
+          console.log(`[TOOL] ${(ev.payload as { name: string }).name}`);
+        }
+      },
+    });
+    console.log('\n=== E2E RESULT ===');
+    console.log(JSON.stringify({
+      model,
+      durationMs: Date.now() - start,
+      taskStatus: res.taskStatus,
+      verified: res.verified,
+      filesWritten: res.filesWritten,
+      artifactsCreated: res.artifactsCreated.map((a) => ({
+        filename: a.filename,
+        fileSize: a.fileSize,
+        fileCount: a.fileCount,
+        verificationStatus: a.verificationStatus,
+      })),
+    }, null, 2));
+    if (retain) {
+      console.log(`Retained test workspace at: ${tmp}`);
+    } else {
+      await fs.rm(tmp, { recursive: true, force: true });
+    }
+    return;
+  }
+
   if (cmd === 'chat') {
     const rl = readline.createInterface({ input, output });
     console.log('NEXORA AI ENGINEER — General & Multilingual Chat (type "exit" to quit)');
+    let sessionId: string | undefined;
     while (true) {
       const line = await rl.question('\nYou> ');
       if (line.trim().toLowerCase() === 'exit') break;
       if (!line.trim()) continue;
-      await runAgentCommand('chat', line);
+      sessionId = await runAgentCommand('chat', line, sessionId, rl);
     }
     rl.close();
   }

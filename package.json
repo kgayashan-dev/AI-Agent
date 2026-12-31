@@ -16,6 +16,6 @@
     "desktop:build": "npm --workspace=apps/desktop run build"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.6.0"
   }
 }

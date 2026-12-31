@@ -1,0 +1,149 @@
+{
+  "scenario": {
+    "name": "A-conversation",
+    "mode": "agent",
+    "model": "qwen2.5-coder:7b",
+    "turns": [
+      "Hello.",
+      "What is an AI model?",
+      "opus means?",
+      "Write a short poem about rain.",
+      "Explain what Node.js is in two sentences."
+    ]
+  },
+  "sessionId": "f336880b-bf8e-4766-b94a-f05120313b19",
+  "ranAt": "2026-12-31T08:38:01.775Z",
+  "server": "http://127.0.0.1:4343/api/v1",
+  "turns": [
+    {
+      "prompt": "Hello.",
+      "seconds": 0.7,
+      "intent": "greeting",
+      "model": "qwen2.5-coder:7b",
+      "error": null,
+      "reply": "Hi there! How can I assist you today?",
+      "finalReply": "Hi there! How can I assist you today?",
+      "activeProjectRoot": null,
+      "projectSpec": null,
+      "requirementMatrix": null,
+      "browserQa": null,
+      "projectFiles": [],
+      "filesWritten": [],
+      "zips": [],
+      "otherArtifacts": [],
+      "approvals": [],
+      "tools": [],
+      "statuses": [
+        {
+          "at": 0.1,
+          "phase": "routing",
+          "message": "Manual model override (qwen2.5-coder:7b) with general profile [greeting] (greeting)"
+        }
+      ]
+    },
+    {
+      "prompt": "What is an AI model?",
+      "seconds": 3.2,
+      "intent": "technical_explanation",
+      "model": "qwen2.5-coder:7b",
+      "error": null,
+      "reply": "An AI model refers to a mathematical representation designed to perform specific tasks using data-driven methods. It's essentially a computer algorithm that has been trained on a large dataset to recognize patterns and make predictions or decisions based on new, unseen data.\n\nAI models can be used in various applications such as image recognition, natural language processing, speech recognition, recommendation systems, and more. They learn from the data they are fed and improve their performance over time as they encounter more examples of the task at hand.",
+      "finalReply": "An AI model refers to a mathematical representation designed to perform specific tasks using data-driven methods. It's essentially a computer algorithm that has been trained on a large dataset to recognize patterns and make predictions or decisions based on new, unseen data.\n\nAI models can be used in various applications such as image recognition, natural language processing, speech recognition, recommendation systems, and more. They learn from the data they are fed and improve their performance over time as they encounter more examples of the task at hand.",
+      "activeProjectRoot": null,
+      "projectSpec": null,
+      "requirementMatrix": null,
+      "browserQa": null,
+      "projectFiles": [],
+      "filesWritten": [],
+      "zips": [],
+      "otherArtifacts": [],
+      "approvals": [],
+      "tools": [],
+      "statuses": [
+        {
+          "at": 0,
+          "phase": "routing",
+          "message": "Manual model override (qwen2.5-coder:7b) with general profile [technical_explanation] (question)"
+        }
+      ]
+    },
+    {
+      "prompt": "opus means?",
+      "seconds": 2.4,
+      "intent": "general_question",
+      "model": "qwen2.5-coder:7b",
+      "error": null,
+      "reply": "\"Opus\" is Latin for \"work,\" \"product,\" or \"creation.\" It's often used in the context of music to refer to a composer’s complete works, such as an opus number (e.g., Beethoven's Fifth Symphony being Op. 67). In a more general sense, it can describe any type of creative work or achievement.",
+      "finalReply": "\"Opus\" is Latin for \"work,\" \"product,\" or \"creation.\" It's often used in the context of music to refer to a composer’s complete works, such as an opus number (e.g., Beethoven's Fifth Symphony being Op. 67). In a more general sense, it can describe any type of creative work or achievement.",
+      "activeProjectRoot": null,
+      "projectSpec": null,
+      "requirementMatrix": null,
+      "browserQa": null,
+      "projectFiles": [],
+      "filesWritten": [],
+      "zips": [],
+      "otherArtifacts": [],
+      "approvals": [],
+      "tools": [],
+      "statuses": [
+        {
+          "at": 0,
+          "phase": "routing",
+          "message": "Manual model override (qwen2.5-coder:7b) with general profile [general_question] (question)"
+        }
+      ]
+    },
+    {
+      "prompt": "Write a short poem about rain.",
+      "seconds": 4.9,
+      "intent": "creative_writing",
+      "model": "qwen2.5-coder:7b",
+      "error": null,
+      "reply": "Beneath the vast expanse of darkening skies,\nRain whispers secrets through the cooling air.\nDrops dance with grace, a gentle symphony,\nCarrying dreams and tears on silver thread.\n\nFrom mountain peaks to hidden valleys deep,\nIt descends in soft caresses, wide and slow.\nNature's breath grows cold under its weighty load,\nYet still it falls, an eternal flow.\n\nWith each tap, the earth awakens anew,\nEach drop a testament to life’s enduring grace.\nAs dawn breaks through with tender hues of light,\nRain reveals the beauty in unsheltered sight.",
+      "finalReply": "Beneath the vast expanse of darkening skies,\nRain whispers secrets through the cooling air.\nDrops dance with grace, a gentle symphony,\nCarrying dreams and tears on silver thread.\n\nFrom mountain peaks to hidden valleys deep,\nIt descends in soft caresses, wide and slow.\nNature's breath grows cold under its weighty load,\nYet still it falls, an eternal flow.\n\nWith each tap, the earth awakens anew,\nEach drop a testament to life’s enduring grace.\nAs dawn breaks through with tender hues of light,\nRain reveals the beauty in unsheltered sight.",
+      "activeProjectRoot": null,
+      "projectSpec": null,
+      "requirementMatrix": null,
+      "browserQa": null,
+      "projectFiles": [],
+      "filesWritten": [],
+      "zips": [],
+      "otherArtifacts": [],
+      "approvals": [],
+      "tools": [],
+      "statuses": [
+        {
+          "at": 0,
+          "phase": "routing",
+          "message": "Manual model override (qwen2.5-coder:7b) with creative profile [creative_writing] (creative writing request)"
+        }
+      ]
+    },
+    {
+      "prompt": "Explain what Node.js is in two sentences.",
+      "seconds": 2.7,
+      "intent": "technical_explanation",
+      "model": "qwen2.5-coder:7b",
+      "error": null,
+      "reply": "Node.js is an open-source, cross-platform JavaScript runtime environment that executes JavaScript code outside a web browser. It allows developers to build scalable network applications using JavaScript on the server side.",
+      "finalReply": "Node.js is an open-source, cross-platform JavaScript runtime environment that executes JavaScript code outside a web browser. It allows developers to build scalable network applications using JavaScript on the server side.",
+      "activeProjectRoot": null,
+      "projectSpec": null,
+      "requirementMatrix": null,
+      "browserQa": null,
+      "projectFiles": [],
+      "filesWritten": [],
+      "zips": [],
+      "otherArtifacts": [],
+      "approvals": [],
+      "tools": [],
+      "statuses": [
+        {
+          "at": 0,
+          "phase": "routing",
+          "message": "Manual model override (qwen2.5-coder:7b) with coding profile [technical_explanation] (question)"
+        }
+      ]
+    }
+  ]
+}

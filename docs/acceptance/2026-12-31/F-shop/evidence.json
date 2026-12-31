@@ -1,0 +1,585 @@
+{
+  "scenario": {
+    "name": "F-shop",
+    "mode": "agent",
+    "model": "qwen2.5-coder:7b",
+    "turns": [
+      "Create an e-commerce clothing website in navy and white with a product catalogue, category filter, shopping cart and checkout, and give me the ZIP."
+    ]
+  },
+  "sessionId": "c31efcc8-bbed-4893-9705-2fa68f55c288",
+  "ranAt": "2026-12-31T08:37:47.801Z",
+  "server": "http://127.0.0.1:4343/api/v1",
+  "turns": [
+    {
+      "prompt": "Create an e-commerce clothing website in navy and white with a product catalogue, category filter, shopping cart and checkout, and give me the ZIP.",
+      "seconds": 120.4,
+      "intent": "new_project_creation",
+      "model": "qwen2.5-coder:7b",
+      "taskStatus": "completed",
+      "verified": true,
+      "verificationLevel": "fully_verified",
+      "error": null,
+      "reply": "I built the e-commerce website: Home.\n\nTested in a real browser at desktop and phone size, all passing:\n- The page loads without errors\n- Desktop and mobile layout\n- Colour scheme: navy and white\n- Local images\n- Category filter\n- Shopping cart\n- Simulated checkout\n- Product catalogue\n\nThe checkout is a demonstration: nothing is sent or charged.\n\nYou had not specified everything, so I chose: pages: index.html.\n\nYou did not give a name, so the site is called “Shop”. Contact details and facts on the pages are made-up examples; please replace them with your own.\n\nDownload: **e-commerce-website-v1.zip** (9 files, 6.2 KB).\n\nProject folder: `/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/e-commerce-website-d76b7f32`",
+      "finalReply": "I built the e-commerce website: Home.\n\nTested in a real browser at desktop and phone size, all passing:\n- The page loads without errors\n- Desktop and mobile layout\n- Colour scheme: navy and white\n- Local images\n- Category filter\n- Shopping cart\n- Simulated checkout\n- Product catalogue\n\nThe checkout is a demonstration: nothing is sent or charged.\n\nYou had not specified everything, so I chose: pages: index.html.\n\nYou did not give a name, so the site is called “Shop”. Contact details and facts on the pages are made-up examples; please replace them with your own.\n\nDownload: **e-commerce-website-v1.zip** (9 files, 6.2 KB).\n\nProject folder: `/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/e-commerce-website-d76b7f32`",
+      "activeProjectRoot": "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/e-commerce-website-d76b7f32",
+      "projectSpec": {
+        "id": "spec_a3dc8efd",
+        "kind": "website",
+        "objective": "Create an e-commerce clothing website in navy and white with a product catalogue, category filter, shopping cart and checkout, and give me the ZIP.",
+        "functionalRequirements": [
+          "Category filter that shows only matching products and can be reset",
+          "Shopping cart with add, quantity change, removal and correct totals",
+          "Simulated checkout with an order confirmation",
+          "Product catalogue with names, prices and add-to-cart buttons"
+        ],
+        "nonFunctionalRequirements": [
+          "Works offline with local assets only",
+          "Responsive at desktop (1280px) and mobile (390px) widths"
+        ],
+        "features": [
+          "category_filter",
+          "shopping_cart",
+          "checkout",
+          "product_catalogue"
+        ],
+        "techStack": [
+          "HTML5",
+          "CSS3",
+          "JavaScript"
+        ],
+        "requiredPages": [
+          "index.html"
+        ],
+        "requiredFiles": [
+          "index.html",
+          "style.css",
+          "script.js"
+        ],
+        "requiredTests": [
+          "Browser checks at 1280px and 390px"
+        ],
+        "colors": [
+          "navy",
+          "white"
+        ],
+        "visualDesignPreferences": [],
+        "requiredAssets": [],
+        "userApprovedDecisions": [
+          "Default chosen by NEXORA: pages: index.html"
+        ],
+        "outstandingClarifications": [],
+        "acceptanceCriteria": [
+          "Every required file exists and is complete",
+          "Every page loads without script errors, broken images or empty sections",
+          "Category filter that shows only matching products and can be reset",
+          "Shopping cart with add, quantity change, removal and correct totals",
+          "Simulated checkout with an order confirmation",
+          "Product catalogue with names, prices and add-to-cart buttons",
+          "The palette is visible in the rendered pages: navy, white"
+        ],
+        "statements": [
+          "Create an e-commerce clothing website in navy and white with a product catalogue, category filter, shopping cart and checkout, and give me the ZIP."
+        ],
+        "singleFile": false,
+        "wantsZip": true,
+        "clarificationRounds": 0,
+        "changes": [],
+        "implementationState": "completed",
+        "updatedAt": "2026-12-31T08:35:47.521Z",
+        "purpose": "e-commerce",
+        "conversationId": "c31efcc8-bbed-4893-9705-2fa68f55c288",
+        "projectId": "proj_d76b7f32"
+      },
+      "requirementMatrix": {
+        "id": "rtm_spec_a3dc8efd",
+        "objective": "Create an e-commerce clothing website in navy and white with a product catalogue, category filter, shopping cart and checkout, and give me the ZIP.",
+        "items": [
+          {
+            "id": "REQ-PAGE-INDEX",
+            "description": "Home page",
+            "priority": "high",
+            "acceptanceCriteria": "Loads with real content and no script errors",
+            "associatedFiles": [
+              "index.html"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "HTTP 200; 59 words; 0 button(s) respond; No script errors"
+          },
+          {
+            "id": "REQ-RESPONSIVE",
+            "description": "Desktop and mobile layout",
+            "priority": "high",
+            "acceptanceCriteria": "No horizontal overflow at 390px and all text readable against its background",
+            "associatedFiles": [
+              "style.css"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "All text stands out from its background; Fits 390px"
+          },
+          {
+            "id": "REQ-COLOURS",
+            "description": "Colour scheme: navy and white",
+            "priority": "high",
+            "acceptanceCriteria": "Requested colours are visible in the rendered pages",
+            "associatedFiles": [
+              "style.css"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "Rendered palette includes navy, white"
+          },
+          {
+            "id": "REQ-IMAGES",
+            "description": "Local images",
+            "priority": "medium",
+            "acceptanceCriteria": "Every image loads without internet access",
+            "associatedFiles": [
+              "index.html"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "All images loaded"
+          },
+          {
+            "id": "REQ-CAT-FILTER",
+            "description": "Category filter",
+            "priority": "high",
+            "acceptanceCriteria": "Behaves correctly when used in a real browser",
+            "associatedFiles": [
+              "index.html",
+              "script.js"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "Each category shows only its own products and All restores the catalogue"
+          },
+          {
+            "id": "REQ-SHOP-CART",
+            "description": "Shopping cart",
+            "priority": "high",
+            "acceptanceCriteria": "Behaves correctly when used in a real browser",
+            "associatedFiles": [
+              "index.html",
+              "script.js"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "Two products added as separate lines with the exact total (count 0 to 2); Quantity + and − change the total by exactly one unit price; Removing a line lowers the line count and total"
+          },
+          {
+            "id": "REQ-CHECKOUT",
+            "description": "Simulated checkout",
+            "priority": "high",
+            "acceptanceCriteria": "Behaves correctly when used in a real browser",
+            "associatedFiles": [
+              "index.html",
+              "script.js"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "Order confirmed: \"Your Cart (0) Total: $0.00 Thank you! Your order of $75.00 is confirmed (demonst\""
+          },
+          {
+            "id": "REQ-CATALOGUE",
+            "description": "Product catalogue",
+            "priority": "high",
+            "acceptanceCriteria": "Behaves correctly when used in a real browser",
+            "associatedFiles": [
+              "index.html",
+              "script.js"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "6 products with unique ids and prices"
+          },
+          {
+            "id": "REQ-ZIP-EXPORT",
+            "description": "Verified ZIP archive",
+            "priority": "high",
+            "acceptanceCriteria": "Contains exactly the project files and passes an integrity check",
+            "associatedFiles": [
+              "*.zip"
+            ],
+            "verificationMethod": "archive_check",
+            "status": "verified",
+            "defects": [],
+            "testResult": "e-commerce-website-v1.zip: contents match the project files"
+          }
+        ],
+        "verificationLevel": "fully_verified"
+      },
+      "browserQa": {
+        "available": true,
+        "status": "passed",
+        "passed": true,
+        "checks": [
+          {
+            "id": "page_loads",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "HTTP 200"
+          },
+          {
+            "id": "page_content",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "59 words"
+          },
+          {
+            "id": "readable_text",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "All text stands out from its background"
+          },
+          {
+            "id": "images",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "All images loaded"
+          },
+          {
+            "id": "buttons",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "0 button(s) respond"
+          },
+          {
+            "id": "responsive",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "Fits 390px"
+          },
+          {
+            "id": "runtime_errors",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "No script errors"
+          },
+          {
+            "id": "palette",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "Rendered palette includes navy, white"
+          },
+          {
+            "id": "product_catalogue",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "6 products with unique ids and prices"
+          },
+          {
+            "id": "category_filter",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "Each category shows only its own products and All restores the catalogue"
+          },
+          {
+            "id": "cart_add",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "Two products added as separate lines with the exact total (count 0 to 2)"
+          },
+          {
+            "id": "cart_quantity",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "Quantity + and − change the total by exactly one unit price"
+          },
+          {
+            "id": "cart_remove",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "Removing a line lowers the line count and total"
+          },
+          {
+            "id": "checkout",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "Order confirmed: \"Your Cart (0) Total: $0.00 Thank you! Your order of $75.00 is confirmed (demonst\""
+          }
+        ],
+        "pagesTested": [
+          "index.html"
+        ],
+        "consoleErrors": [],
+        "brokenImages": [],
+        "emptySections": [],
+        "failures": [],
+        "interactionChecks": {
+          "hasProducts": true,
+          "productCount": 6,
+          "filterTested": true,
+          "cartTested": true,
+          "cartCountBefore": 0,
+          "cartCountAfter": 2,
+          "quantityTested": true,
+          "removeTested": true,
+          "checkoutTested": true
+        },
+        "mobileOverflow": false,
+        "screenshots": [
+          "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/e-commerce-website-d76b7f32/.nexora-exports/qa/task_9b093518/index-desktop.png",
+          "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/e-commerce-website-d76b7f32/.nexora-exports/qa/task_9b093518/index-mobile.png"
+        ],
+        "notes": "14/14 browser checks passed on 1 page(s) at desktop and mobile widths.",
+        "durationMs": 4103
+      },
+      "projectFiles": [
+        {
+          "path": ".nexora-exports/qa/task_9b093518/index-desktop.png",
+          "bytes": 300241,
+          "sha256": "e321737deeb1e440"
+        },
+        {
+          "path": ".nexora-exports/qa/task_9b093518/index-mobile.png",
+          "bytes": 462926,
+          "sha256": "3039f2f3704b72fe"
+        },
+        {
+          "path": ".nexora-exports/task_9b093518/e-commerce-website-v1.zip",
+          "bytes": 6303,
+          "sha256": "ea0cdb2b17f5b913"
+        },
+        {
+          "path": "assets/images/blazer.svg",
+          "bytes": 744,
+          "sha256": "4d96982c1fc9cf4a"
+        },
+        {
+          "path": "assets/images/cargo-pants.svg",
+          "bytes": 751,
+          "sha256": "62df3dfd4f36965c"
+        },
+        {
+          "path": "assets/images/denim-jeans.svg",
+          "bytes": 747,
+          "sha256": "2beade596cca947f"
+        },
+        {
+          "path": "assets/images/high-waisted-shorts.svg",
+          "bytes": 755,
+          "sha256": "fe14aa7cbf82f90c"
+        },
+        {
+          "path": "assets/images/linen-shirt.svg",
+          "bytes": 751,
+          "sha256": "3136ee8e47e1d10c"
+        },
+        {
+          "path": "assets/images/sweater.svg",
+          "bytes": 745,
+          "sha256": "03aa0de8adfa7b4c"
+        },
+        {
+          "path": "index.html",
+          "bytes": 3917,
+          "sha256": "da4d150263d8622c"
+        },
+        {
+          "path": "script.js",
+          "bytes": 2891,
+          "sha256": "f73f237afef18a1d"
+        },
+        {
+          "path": "style.css",
+          "bytes": 2868,
+          "sha256": "794d11f1adea10b2"
+        }
+      ],
+      "filesWritten": [
+        "assets/images/linen-shirt.svg",
+        "assets/images/denim-jeans.svg",
+        "assets/images/sweater.svg",
+        "assets/images/high-waisted-shorts.svg",
+        "assets/images/blazer.svg",
+        "assets/images/cargo-pants.svg",
+        "index.html",
+        "style.css",
+        "script.js"
+      ],
+      "zips": [
+        {
+          "id": "art_477bbd76-38f5-41fb-943e-1603bcba8206",
+          "filePath": "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/e-commerce-website-d76b7f32/.nexora-exports/task_9b093518/e-commerce-website-v1.zip",
+          "sha256": "ea0cdb2b17f5b9138a84612584ca79d136c5b22b09960f94f5deda1348d6e59e",
+          "taskExecutionId": "task_9b093518",
+          "entries": [
+            "assets/images/blazer.svg",
+            "assets/images/cargo-pants.svg",
+            "assets/images/denim-jeans.svg",
+            "assets/images/high-waisted-shorts.svg",
+            "assets/images/linen-shirt.svg",
+            "assets/images/sweater.svg",
+            "index.html",
+            "script.js",
+            "style.css"
+          ]
+        }
+      ],
+      "otherArtifacts": [],
+      "approvals": [],
+      "tools": [
+        {
+          "at": 36.5,
+          "name": "generate_svg",
+          "label": "Drawing assets/images/linen-shirt.svg",
+          "ok": true
+        },
+        {
+          "at": 36.5,
+          "name": "generate_svg",
+          "label": "Drawing assets/images/denim-jeans.svg",
+          "ok": true
+        },
+        {
+          "at": 36.5,
+          "name": "generate_svg",
+          "label": "Drawing assets/images/sweater.svg",
+          "ok": true
+        },
+        {
+          "at": 36.5,
+          "name": "generate_svg",
+          "label": "Drawing assets/images/high-waisted-shorts.svg",
+          "ok": true
+        },
+        {
+          "at": 36.5,
+          "name": "generate_svg",
+          "label": "Drawing assets/images/blazer.svg",
+          "ok": true
+        },
+        {
+          "at": 36.5,
+          "name": "generate_svg",
+          "label": "Drawing assets/images/cargo-pants.svg",
+          "ok": true
+        },
+        {
+          "at": 36.5,
+          "name": "write_file",
+          "label": "Writing index.html",
+          "ok": true
+        },
+        {
+          "at": 63.1,
+          "name": "write_file",
+          "label": "Writing style.css",
+          "ok": true
+        },
+        {
+          "at": 83.1,
+          "name": "write_file",
+          "label": "Writing script.js",
+          "ok": true
+        },
+        {
+          "at": 87.1,
+          "name": "write_file",
+          "label": "Writing style.css",
+          "ok": true
+        },
+        {
+          "at": 116.2,
+          "name": "write_file",
+          "label": "Writing script.js",
+          "ok": true
+        },
+        {
+          "at": 120.3,
+          "name": "create_zip_artifact",
+          "label": "Packaging e-commerce-website-v1.zip",
+          "ok": true
+        }
+      ],
+      "statuses": [
+        {
+          "at": 0.1,
+          "phase": "routing",
+          "message": "Manual model override (qwen2.5-coder:7b) with coding profile [new_project_creation] (asks for a new project)"
+        },
+        {
+          "at": 0.1,
+          "phase": "planning",
+          "message": "Created project e-commerce-website-d76b7f32"
+        },
+        {
+          "at": 0.1,
+          "phase": "generating",
+          "message": "Creating index.html (1 of 3)"
+        },
+        {
+          "at": 36.5,
+          "phase": "generating",
+          "message": "Creating style.css (2 of 3)"
+        },
+        {
+          "at": 63.1,
+          "phase": "generating",
+          "message": "Creating script.js (3 of 3)"
+        },
+        {
+          "at": 83.1,
+          "phase": "validating",
+          "message": "Checking files, links and syntax"
+        },
+        {
+          "at": 83.1,
+          "phase": "testing",
+          "message": "Testing in a real browser at desktop and mobile size"
+        },
+        {
+          "at": 87.1,
+          "phase": "correcting",
+          "message": "Correcting 4 text colour(s) in style.css"
+        },
+        {
+          "at": 87.1,
+          "phase": "validating",
+          "message": "Checking files, links and syntax"
+        },
+        {
+          "at": 87.1,
+          "phase": "testing",
+          "message": "Testing in a real browser at desktop and mobile size"
+        },
+        {
+          "at": 90.5,
+          "phase": "correcting",
+          "message": "Correcting script.js (3 of 3, attempt 2): Browser test on index.html: Quantity increment (+) control missing in cart"
+        },
+        {
+          "at": 116.2,
+          "phase": "validating",
+          "message": "Checking files, links and syntax"
+        },
+        {
+          "at": 116.2,
+          "phase": "testing",
+          "message": "Testing in a real browser at desktop and mobile size"
+        },
+        {
+          "at": 120.3,
+          "phase": "compressing",
+          "message": "Packaging e-commerce-website-v1.zip"
+        },
+        {
+          "at": 120.3,
+          "phase": "artifact_ready",
+          "message": "Artifact ready: e-commerce-website-v1.zip"
+        }
+      ]
+    }
+  ]
+}

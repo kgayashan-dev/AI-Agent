@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import yauzl from 'yauzl';
 import {
   ArtifactCategory,
+  ArtifactLifecycleState,
   ArtifactMetadata,
   ArtifactVerificationStatus,
 } from '../types.js';
@@ -45,6 +46,13 @@ export async function listZipEntries(zipPath: string): Promise<Array<{ name: str
   });
 }
 
+function demote(all: ArtifactMetadata[], conversationId: string, projectId?: string): void {
+  for (const prev of all) {
+    const related = prev.conversationId === conversationId || Boolean(projectId && prev.projectId === projectId);
+    if (related && prev.artifactState === 'current') prev.artifactState = 'previous';
+  }
+}
+
 export class ArtifactManager {
   private indexPath: string;
   private artifactsDir: string;
@@ -74,16 +82,21 @@ export class ArtifactManager {
 
   private async writeAll(items: ArtifactMetadata[]): Promise<void> {
     await this.init();
-    await fs.writeFile(this.indexPath, JSON.stringify(items, null, 2), 'utf-8');
+    const temp = `${this.indexPath}.${process.pid}.tmp`;
+    await fs.writeFile(temp, JSON.stringify(items, null, 2), 'utf-8');
+    await fs.rename(temp, this.indexPath);
   }
 
   async registerArtifact(input: {
     filePath: string;
     conversationId: string;
+    taskExecutionId?: string;
+    projectId?: string;
     workspaceRoot: string;
     sourceDir?: string;
     fileSize?: number;
     verificationStatus?: ArtifactVerificationStatus;
+    artifactState?: ArtifactLifecycleState;
     sha256?: string;
     fileCount?: number;
     entriesPreview?: string[];
@@ -101,6 +114,9 @@ export class ArtifactManager {
         ? Math.max(...existingVersions.map((a) => a.version)) + 1
         : 1;
 
+    // An artifact that has not been published yet must not displace the last good one.
+    if ((input.artifactState ?? 'current') === 'current') demote(all, input.conversationId, input.projectId);
+
     let actualSize = input.fileSize ?? 0;
     if (!actualSize) {
       const stat = await fs.stat(input.filePath).catch(() => null);
@@ -116,10 +132,13 @@ export class ArtifactManager {
       filePath: path.resolve(input.filePath),
       sourceDir: input.sourceDir ? path.resolve(input.sourceDir) : undefined,
       conversationId: input.conversationId,
+      taskExecutionId: input.taskExecutionId,
+      projectId: input.projectId,
       workspaceRoot: path.resolve(input.workspaceRoot),
       createdAt: new Date().toISOString(),
       version: nextVersion,
       verificationStatus: input.verificationStatus ?? 'verified',
+      artifactState: input.artifactState ?? 'current',
       sha256: input.sha256,
       fileCount: input.fileCount,
       entriesPreview: input.entriesPreview,
@@ -130,6 +149,64 @@ export class ArtifactManager {
     all.unshift(artifact);
     await this.writeAll(all);
     return artifact;
+  }
+
+  /** Makes an artifact the current one. Called only after the task that produced it was verified. */
+  async publish(id: string, link: { taskExecutionId: string; projectId?: string }): Promise<ArtifactMetadata | null> {
+    const all = await this.readAll();
+    const item = all.find((a) => a.id === id);
+    if (!item) return null;
+    demote(all, item.conversationId, link.projectId);
+    Object.assign(item, link, { artifactState: 'current' as const });
+    const siblings = all.filter((a) => a !== item && link.projectId && a.projectId === link.projectId);
+    if (siblings.length > 0) item.version = Math.max(...siblings.map((a) => a.version)) + 1;
+    await this.writeAll(all);
+    return { ...item, missing: false };
+  }
+
+  /** An export that was never published must not be listed as if it were a result. */
+  async discard(id: string): Promise<void> {
+    const all = await this.readAll();
+    const item = all.find((a) => a.id === id && a.artifactState === 'pending');
+    if (!item) return;
+    item.artifactState = 'failed';
+    item.verificationStatus = 'failed';
+    await this.writeAll(all);
+  }
+
+  /**
+   * Revalidates previously registered ZIP artifacts and marks any empty (<= 22 bytes)
+   * or NEXORA-source-leaking archives as invalidated without deleting files on disk.
+   */
+  async revalidateAll(): Promise<number> {
+    const all = await this.readAll();
+    let invalidatedCount = 0;
+    let changed = false;
+
+    for (const item of all) {
+      if (item.category === 'zip' && item.verificationStatus === 'verified') {
+        const entries = item.entriesPreview || [];
+        const hasNexoraSource = entries.some(
+          (e) =>
+            e.startsWith('packages/core/') ||
+            e.startsWith('apps/desktop/') ||
+            e.startsWith('packages/server/') ||
+            e.includes('node_modules/'),
+        );
+        // Earlier versions announced archives holding nothing but pictures as finished websites.
+        const listed = entries.filter((e) => !e.endsWith('/'));
+        const imagesOnly = !item.projectId && /^(?:web-?site|project)\b.*\.zip$/i.test(item.filename) && listed.length > 0 && listed.length === item.fileCount && listed.every((e) => /\.(?:svg|png|jpe?g|gif|webp|ico)$/i.test(e));
+        if (hasNexoraSource || imagesOnly || item.fileSize <= 22 || (item.fileCount ?? 0) === 0) {
+          item.verificationStatus = 'invalidated';
+          item.artifactState = 'invalidated';
+          invalidatedCount++;
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) await this.writeAll(all);
+    return invalidatedCount;
   }
 
   async listArtifacts(options?: {

@@ -1,20 +1,31 @@
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { AccessPolicy, checkAccess } from './access.js';
 import {
+  AgentCoordinator,
   AgentOrchestrator,
   analyzeHardware,
   ApprovalDecision,
   ApprovalRequest,
   ArtifactCategory,
   ArtifactManager,
+  attachProject,
+  buildInferenceSettings,
+  AssetCategory,
+  AssetManager,
+  AppConfig,
   createAndVerifyZip,
+  decideIntent,
   evaluateModelCompatibility,
   ExecutionBroker,
   FileDiff,
   generateConversationTitle,
+  isRemoteModelName,
   listZipEntries,
   loadConfig,
   MemoryStore,
@@ -22,13 +33,18 @@ import {
   ModelRegistry,
   OllamaProvider,
   OperatingMode,
+  OrchestrationStrategy,
   PermissionManager,
+  ProjectRegistry,
+  registerAssetTools,
   registerBrowserTools,
   registerBuiltinTools,
   RepositoryIndexer,
   runBenchmarkSuite,
   runSinhalaBenchmarkSuite,
   saveConfig,
+  shouldUseMultiAgent,
+  TaskStatus,
   validatePath,
 } from '@nexora/core';
 
@@ -40,16 +56,23 @@ async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, u
 }
 
 function sendJson(res: http.ServerResponse, status: number, data: unknown): void {
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
-  });
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(data));
 }
 
-export async function startNexoraServer(port = 4242, initialWorkspace = process.cwd()): Promise<http.Server> {
+/** Settings the user can change in the app. Paths of internal data and cloud access are not among them. */
+const EDITABLE_CONFIG = ['appName', 'outputRootDir', 'permissionProfile', 'offlineMode', 'autoExportZip', 'autoModelRouting', 'defaultModel', 'taskModels', 'orchestrationStrategy', 'maxAgentSteps'] as const satisfies ReadonlyArray<keyof AppConfig>;
+
+function editableConfig(body: Record<string, unknown>, current: AppConfig): Partial<AppConfig> {
+  const out: Record<string, unknown> = {};
+  for (const key of EDITABLE_CONFIG) {
+    const next = body[key];
+    if (next !== undefined && typeof next === typeof current[key] && next !== '') out[key] = next;
+  }
+  return out as Partial<AppConfig>;
+}
+
+export async function startNexoraServer(port = 4242, initialWorkspace = process.cwd(), access: AccessPolicy = {}): Promise<http.Server> {
   let config = await loadConfig();
   const permissions = new PermissionManager(config.dataDir);
   await permissions.init();
@@ -57,27 +80,36 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
   await memory.init();
   const artifacts = new ArtifactManager(config.dataDir);
   await artifacts.init();
+  await artifacts.revalidateAll();
+  const assetLibrary = new AssetManager(config.outputRootDir);
+  await assetLibrary.init();
   const models = new ModelRegistry(config);
 
   let workspaceRoot = path.resolve(initialWorkspace);
   let indexer = new RepositoryIndexer(workspaceRoot);
   const pendingApprovals = new Map<string, (decision: ApprovalDecision) => void>();
   const activeRuns = new Map<string, { abort: AbortController; orchestrator: AgentOrchestrator }>();
+  let coordinator = new AgentCoordinator(config, models, permissions, artifacts);
 
   const makeBroker = (onDiff?: (d: unknown) => void) => {
     const broker = new ExecutionBroker(permissions, memory, onDiff);
     registerBuiltinTools(broker, indexer, artifacts);
+    registerAssetTools(broker, assetLibrary);
     registerBrowserTools(broker);
     return broker;
   };
 
   const server = http.createServer(async (req, res) => {
+    const allowed = checkAccess(req, access);
+    if (!allowed.ok) return sendJson(res, 403, { error: allowed.reason });
+    if (allowed.allowOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', allowed.allowOrigin);
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Vary', 'Origin');
+    }
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type',
-      });
+      res.writeHead(204);
       res.end();
       return;
     }
@@ -112,7 +144,7 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
 
       if (req.method === 'PUT' && pathname === '/api/v1/config') {
         const body = await readJsonBody(req);
-        config = { ...config, ...body, cloudProvidersEnabled: false };
+        config = { ...config, ...editableConfig(body, config), cloudProvidersEnabled: false };
         await saveConfig(config);
         return sendJson(res, 200, config);
       }
@@ -132,12 +164,12 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
         const body = await readJsonBody(req);
         const modelName = String(body.model || '');
         if (!modelName) return sendJson(res, 400, { error: 'model is required' });
+        if (isRemoteModelName(modelName)) return sendJson(res, 400, { error: `${modelName} runs on a remote server and is not available offline` });
 
         res.writeHead(200, {
           'Content-Type': 'text/event-stream',
           'Cache-Control': 'no-cache',
           Connection: 'keep-alive',
-          'Access-Control-Allow-Origin': '*',
         });
 
         const ollama = models.getProvider('ollama') as OllamaProvider;
@@ -203,6 +235,39 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
         return sendJson(res, 201, session);
       }
 
+      if (req.method === 'PATCH' && pathname.match(/^\/api\/v1\/sessions\/[^/]+\/messages\/[^/]+$/)) {
+        const parts = pathname.split('/');
+        const sessionId = parts[4];
+        const msgId = parts[6];
+        const body = await readJsonBody(req);
+        const updated = await memory.editMessage(
+          sessionId,
+          msgId,
+          String(body.content || ''),
+          Boolean(body.truncateAfter),
+        );
+        if (!updated) return sendJson(res, 404, { error: 'Session or message not found' });
+        return sendJson(res, 200, updated);
+      }
+
+      if (req.method === 'DELETE' && pathname.match(/^\/api\/v1\/sessions\/[^/]+\/messages\/[^/]+$/)) {
+        const parts = pathname.split('/');
+        const sessionId = parts[4];
+        const msgId = parts[6];
+        const scope = (url.searchParams.get('scope') as 'only' | 'pair' | 'from_here') || 'only';
+        const updated = await memory.deleteMessage(sessionId, msgId, scope);
+        if (!updated) return sendJson(res, 404, { error: 'Session or message not found' });
+        return sendJson(res, 200, updated);
+      }
+
+      if (req.method === 'POST' && pathname.match(/^\/api\/v1\/sessions\/[^/]+\/branch$/)) {
+        const sessionId = pathname.split('/')[4];
+        const body = await readJsonBody(req);
+        const branched = await memory.branchSession(sessionId, String(body.messageId || ''));
+        if (!branched) return sendJson(res, 404, { error: 'Session or message not found' });
+        return sendJson(res, 201, branched);
+      }
+
       if (req.method === 'PATCH' && pathname.startsWith('/api/v1/sessions/')) {
         const id = pathname.replace('/api/v1/sessions/', '');
         const body = await readJsonBody(req);
@@ -235,6 +300,7 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
         const sessionId = String(body.sessionId || '');
         const prompt = String(body.prompt || '');
         const mode = (body.mode as OperatingMode) || 'agent';
+        const strategy = (body.orchestrationStrategy as OrchestrationStrategy) || config.orchestrationStrategy || 'auto';
         const requestedModel = body.model ? String(body.model) : 'auto';
         const model = requestedModel === 'auto' ? config.defaultModel : requestedModel;
         const backend = (body.backend as typeof config.defaultBackend) || config.defaultBackend;
@@ -253,60 +319,110 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
           session.mode = mode;
         }
 
+        if (!prompt.trim()) return sendJson(res, 400, { error: 'prompt is required' });
+        // Two runs on one conversation would overwrite each other's files and history.
+        if (activeRuns.has(session.id)) return sendJson(res, 409, { error: 'This conversation already has a task running' });
+
         res.writeHead(200, {
           'Content-Type': 'text/event-stream; charset=utf-8',
           'Cache-Control': 'no-cache',
           Connection: 'keep-alive',
-          'Access-Control-Allow-Origin': '*',
         });
 
         const sendEvent = (event: unknown) => {
+          if (res.writableEnded || res.destroyed) return;
           res.write(`data: ${JSON.stringify(event)}\n\n`);
         };
+        const abort = new AbortController();
+        // Nobody can answer an approval or read the result once the client has gone.
+        res.on('close', () => {
+          if (!res.writableFinished) abort.abort();
+        });
 
         const broker = makeBroker((diff) => {
           if (!session!.diffs) session!.diffs = [];
           session!.diffs.unshift(diff as FileDiff);
           sendEvent({ type: 'diff', payload: diff, timestamp: new Date().toISOString() });
         });
-        const orchestrator = new AgentOrchestrator(config, models, broker, memory, indexer);
-        const abort = new AbortController();
+        const orchestrator = new AgentOrchestrator(config, models, broker, memory, indexer, artifacts);
+
         activeRuns.set(session.id, { abort, orchestrator });
+        const keepaliveTimer = setInterval(() => {
+          if (!res.writableEnded && !res.destroyed) res.write(': keepalive\n\n');
+        }, 15_000);
+        const now = () => new Date().toISOString();
 
-        sendEvent({ type: 'status', payload: { sessionId: session.id }, timestamp: new Date().toISOString() });
-
-        await orchestrator.run({
-          session,
-          userPrompt: prompt,
-          mode,
-          manualModel: requestedModel,
-          settings: {
-            model,
-            backend,
-            contextWindow: 32768,
-            temperature: 0.2,
-            maxTokens: 4096,
-            threads: os.cpus().length,
-            gpuLayers: -1,
-            stream: true,
-            promptCaching: true,
-          },
-          requestApproval: async (reqData) => {
-            const fullReq: ApprovalRequest = {
-              ...reqData,
-              id: `apr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-              timestamp: new Date().toISOString(),
+        const approvalHandler = (reqData: Omit<ApprovalRequest, 'id' | 'timestamp'>) => {
+          const fullReq: ApprovalRequest = { ...reqData, id: `apr_${crypto.randomUUID()}`, timestamp: now() };
+          return new Promise<ApprovalDecision>((resolve) => {
+            const settle = (decision: ApprovalDecision) => {
+              pendingApprovals.delete(fullReq.id);
+              abort.signal.removeEventListener('abort', onAbort);
+              resolve(decision);
             };
+            const onAbort = () => settle({ scope: 'cancel_task', decidedBy: 'policy', reason: 'Task cancelled' });
+            if (abort.signal.aborted) return onAbort();
+            abort.signal.addEventListener('abort', onAbort, { once: true });
+            pendingApprovals.set(fullReq.id, settle);
             sendEvent({ type: 'approval_required', payload: fullReq, timestamp: fullReq.timestamp });
-            return new Promise<ApprovalDecision>((resolve) => {
-              pendingApprovals.set(fullReq.id, resolve);
-            });
-          },
-          onEvent: (ev) => sendEvent(ev),
-          signal: abort.signal,
-        });
+          });
+        };
 
-        activeRuns.delete(session.id);
+        try {
+          sendEvent({ type: 'status', payload: { sessionId: session.id }, timestamp: now() });
+          const { intent } = decideIntent(prompt, { hasActiveProject: Boolean(session.activeProjectRoot) });
+          const multi = (mode === 'agent' || mode === 'autonomous') && intent === 'new_project_creation' && shouldUseMultiAgent(prompt, strategy);
+          if (multi) {
+            coordinator = new AgentCoordinator(config, models, permissions, artifacts);
+            sendEvent({ type: 'status', payload: { phase: 'planning', message: 'Starting specialist agents' }, timestamp: now() });
+            session.messages.push({ id: `msg_${crypto.randomUUID()}`, role: 'user', content: prompt, timestamp: now() });
+            await memory.saveSession(session);
+            const result = await coordinator.runDagWorkflow({
+              prompt, workspaceRoot, sessionId: session.id, model, requestApproval: approvalHandler, onEvent: sendEvent, signal: abort.signal,
+            });
+            const website = result.project.spec?.kind === 'website';
+            const remaining = [...result.remaining, ...(website ? ['Not tested in a browser yet'] : [])];
+            const taskStatus: TaskStatus = abort.signal.aborted ? 'cancelled' : remaining.length > 0 ? 'incomplete' : 'completed';
+            const reply = [
+              taskStatus === 'completed' ? 'The agents have finished. Their files are complete, but nothing was built or run, so the behaviour is untested.' : taskStatus === 'cancelled' ? 'Cancelled.' : 'The agents have stopped, but the project is **not finished**.',
+              result.agents.map((a) => `- **${a.name}** (${a.role}): ${a.status}, files: ${a.filesModified.join(', ') || 'none'}`).join('\n'),
+              remaining.length > 0 ? `Outstanding:\n${remaining.slice(0, 8).map((r) => `- ${r}`).join('\n')}\n\nSay **continue** and I will repair, test and package it.` : '',
+              `Project folder: \`${result.projectDir}\``,
+            ].filter(Boolean).join('\n\n');
+            const taskExecutionId = `task_${crypto.randomUUID().slice(0, 8)}`;
+            await new ProjectRegistry(config.outputRootDir).recordTask(result.project, {
+              taskExecutionId, conversationId: session.id, prompt, intent, model, status: taskStatus, startedAt: result.project.createdAt, finishedAt: now(),
+              filesWritten: result.filesModified, remaining, artifactIds: result.artifact ? [result.artifact.id] : [],
+            });
+            attachProject(session, result.project);
+            session.messages.push({ id: `msg_${crypto.randomUUID()}`, role: 'assistant', content: reply, timestamp: now(), taskExecutionId, taskStatus });
+            if (result.artifact) session.artifactIds = [...(session.artifactIds ?? []), result.artifact.id];
+            await memory.saveSession(session);
+            sendEvent({ type: 'token', payload: { text: reply }, timestamp: now() });
+            sendEvent({
+              type: 'complete',
+              payload: {
+                reply, intent, model, taskStatus, taskExecutionId, remaining, verified: false, projectSpec: session.projectSpec, activeProjectRoot: session.activeProjectRoot,
+                filesWritten: result.filesModified, artifactsCreated: result.artifact ? [result.artifact.id] : [],
+              },
+              timestamp: now(),
+            });
+          } else {
+            await orchestrator.run({
+              session,
+              userPrompt: prompt,
+              mode,
+              manualModel: requestedModel,
+              settings: buildInferenceSettings('coding', model, backend),
+              requestApproval: approvalHandler,
+              onEvent: sendEvent,
+              signal: abort.signal,
+            });
+          }
+        } finally {
+          clearInterval(keepaliveTimer);
+          activeRuns.delete(session.id);
+        }
         res.end();
         return;
       }
@@ -317,8 +433,8 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
         const decision = body.decision as ApprovalDecision;
         const resolver = pendingApprovals.get(id);
         if (!resolver) return sendJson(res, 404, { error: 'Approval request not found or expired' });
-        pendingApprovals.delete(id);
-        resolver(decision);
+        if (!decision || !['allow_once', 'allow_session', 'allow_remember', 'deny', 'cancel_task'].includes(decision.scope)) return sendJson(res, 400, { error: 'Unknown decision' });
+        resolver({ scope: decision.scope, reason: decision.reason, decidedBy: 'user' });
         return sendJson(res, 200, { ok: true });
       }
 
@@ -375,6 +491,42 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
         return sendJson(res, 200, results);
       }
 
+      if (req.method === 'GET' && pathname === '/api/v1/agents') {
+        return sendJson(res, 200, {
+          agents: coordinator.listAgents(),
+          resources: coordinator.getResourceSnapshot(),
+          messages: coordinator.getMessages(),
+        });
+      }
+
+      if (req.method === 'POST' && pathname.match(/^\/api\/v1\/agents\/[^/]+\/cancel$/)) {
+        const id = pathname.split('/')[4];
+        return sendJson(res, 200, { cancelled: coordinator.cancelAgent(id) });
+      }
+
+      if (req.method === 'POST' && pathname.match(/^\/api\/v1\/agents\/[^/]+\/message$/)) {
+        const id = pathname.split('/')[4];
+        const body = await readJsonBody(req);
+        const msg = coordinator.sendAgentMessage('user', id, 'assignment', String(body.content || ''));
+        return sendJson(res, 200, msg);
+      }
+
+      if (req.method === 'GET' && pathname === '/api/v1/assets') {
+        const category = url.searchParams.get('category') as AssetCategory | undefined;
+        const query = url.searchParams.get('query') || undefined;
+        return sendJson(res, 200, await assetLibrary.listLibrary({ category, query }));
+      }
+
+      if (req.method === 'POST' && pathname === '/api/v1/assets/import') {
+        const body = await readJsonBody(req);
+        const imported = await assetLibrary.importLocalAsset({
+          sourcePath: String(body.sourcePath || ''),
+          category: (body.category as AssetCategory) || 'illustrations',
+          tags: Array.isArray(body.tags) ? body.tags.map(String) : undefined,
+        });
+        return sendJson(res, 201, imported);
+      }
+
       if (req.method === 'GET' && pathname === '/api/v1/artifacts') {
         const conversationId = url.searchParams.get('conversationId') || undefined;
         const search = url.searchParams.get('search') || undefined;
@@ -386,15 +538,18 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
 
       if (req.method === 'POST' && pathname === '/api/v1/artifacts/zip') {
         const body = await readJsonBody(req);
-        const sourceDir = String(body.sourceDir || '.');
-        const outputFilename = String(body.outputFilename || `nexora-export-${Date.now()}.zip`);
-        const outputDir = String(body.outputDir || '.nexora-exports');
+        // A NEXORA project is exported from its own folder, anything else only from the open workspace.
+        const requested = path.resolve(workspaceRoot, String(body.sourceDir || '.'));
+        const project = await new ProjectRegistry(config.outputRootDir).findByDirectory(requested);
+        const exportRoot = project?.projectDir ?? workspaceRoot;
+        const sourceDir = project ? '.' : String(body.sourceDir || '.');
+        const outputFilename = path.basename(String(body.outputFilename || `nexora-export-${Date.now()}.zip`));
         const conversationId = String(body.conversationId || 'manual');
         const zipRes = await createAndVerifyZip({
           sourceDir,
           outputFilename,
-          outputDir,
-          workspaceRoot,
+          outputDir: path.join('.nexora-exports', `manual-${Date.now()}`),
+          workspaceRoot: exportRoot,
           includedFiles: Array.isArray(body.includedFiles) ? body.includedFiles.map(String) : undefined,
           excludedFiles: Array.isArray(body.excludedFiles) ? body.excludedFiles.map(String) : undefined,
           compressionLevel: typeof body.compressionLevel === 'number' ? body.compressionLevel : 6,
@@ -404,15 +559,18 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
         }
         const art = await artifacts.registerArtifact({
           filePath: zipRes.outputPath,
-          sourceDir: path.resolve(workspaceRoot, sourceDir),
+          sourceDir: requested,
           conversationId,
-          workspaceRoot,
+          projectId: project?.projectId,
+          workspaceRoot: exportRoot,
+          // Manual exports never replace the tested result of a task.
+          artifactState: 'previous',
           fileSize: zipRes.fileSize,
           verificationStatus: 'verified',
           sha256: zipRes.sha256,
           fileCount: zipRes.fileCount,
           entriesPreview: zipRes.entries,
-          description: body.description ? String(body.description) : `Verified ZIP archive (${zipRes.fileCount} files)`,
+          description: `Manual export of ${zipRes.fileCount} files. The archive is intact; the project itself was not tested.`,
           category: 'zip',
         });
         return sendJson(res, 201, art);
@@ -426,7 +584,6 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
           'Content-Type': 'application/octet-stream',
           'Content-Disposition': `attachment; filename="${encodeURIComponent(art.filename)}"`,
           'Content-Length': String(art.fileSize),
-          'Access-Control-Allow-Origin': '*',
         });
         fsSync.createReadStream(art.filePath).pipe(res);
         return;
@@ -453,9 +610,22 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
 
       return sendJson(res, 404, { error: 'Not found' });
     } catch (err) {
-      return sendJson(res, 500, { error: (err as Error).message });
+      const msg = (err as Error).message;
+      if (res.headersSent) {
+        try {
+          res.write(`data: ${JSON.stringify({ type: 'error', payload: { message: msg } })}\n\n`);
+          res.end();
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      return sendJson(res, 500, { error: msg });
     }
   });
+
+  server.requestTimeout = 0;
+  server.headersTimeout = 0;
 
   await new Promise<void>((resolve) => {
     server.listen(port, '127.0.0.1', () => resolve());
@@ -464,9 +634,11 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
   return server;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compared as paths: a folder name with a space is percent-encoded in the module URL.
+if (process.argv[1] && fsSync.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.NEXORA_PORT || 4242);
-  startNexoraServer(port, process.cwd()).then(() => {
+  const allowedOrigins = (process.env.NEXORA_ALLOWED_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean);
+  startNexoraServer(port, process.cwd(), { allowedOrigins }).then(() => {
     console.log(`NEXORA AI ENGINEER server listening on http://127.0.0.1:${port}`);
   });
 }

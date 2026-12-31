@@ -5,9 +5,12 @@ import path from 'node:path';
 import os from 'node:os';
 import {
   ArtifactManager,
+  checkSite,
   createAndVerifyZip,
   ExecutionBroker,
+  isNexoraOwnRepo,
   listZipEntries,
+  mergeProjectSpecification,
   PermissionManager,
   registerBuiltinTools,
   verifyZipArchive,
@@ -163,6 +166,72 @@ describe('@nexora/core artifact management & ZIP compression', () => {
     );
     assert.equal(okRes.ok, true);
     assert.ok((okRes.data as { id?: string })?.id?.startsWith('art_'));
+
+    await fs.rm(tmp, { recursive: true, force: true });
+  });
+
+  it('regression: rejects a ZIP containing only script.js as an incomplete website', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'nexora-reg-'));
+    const proj = path.join(tmp, 'only-js');
+    await fs.mkdir(proj, { recursive: true });
+    await fs.writeFile(path.join(proj, 'script.js'), 'console.log("hi");', 'utf-8');
+
+    const prompt = 'Create a functional website using HTML, CSS and JavaScript and package it into a downloadable ZIP file.';
+    const spec = mergeProjectSpecification(undefined, prompt);
+    if (spec.requiredPages.length === 0) spec.requiredFiles = ['index.html', ...spec.requiredFiles];
+
+    const zipRes = await createAndVerifyZip({
+      sourceDir: proj,
+      outputFilename: 'incomplete.zip',
+      outputDir: path.join(tmp, '.nexora-exports'),
+      workspaceRoot: tmp,
+      requiredFiles: spec.requiredFiles,
+    });
+    assert.equal(zipRes.ok, false);
+    assert.ok(zipRes.missingRequired.includes('index.html'));
+
+    const defects = await checkSite(proj, spec);
+    assert.ok(defects.some((d) => d.code === 'missing_file' && d.file === 'index.html'));
+    assert.ok(defects.some((d) => d.code === 'missing_file' && d.file === 'style.css'));
+
+    await fs.rm(tmp, { recursive: true, force: true });
+  });
+
+  it('detects NEXORA repo from subdirectories and invalidates leaked/empty archives', async () => {
+    const desktopDir = path.resolve(process.cwd(), '../../apps/desktop');
+    assert.equal(await isNexoraOwnRepo(desktopDir), true);
+
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'nexora-reval-'));
+    const mgr = new ArtifactManager(tmp);
+    await mgr.init();
+    const fakeZip = path.join(tmp, 'old.zip');
+    await fs.writeFile(fakeZip, '1234567890123456789012', 'utf-8'); // 22 bytes
+
+    await mgr.registerArtifact({
+      filePath: fakeZip,
+      conversationId: 'c_old',
+      taskExecutionId: 'task_old',
+      workspaceRoot: tmp,
+      fileSize: 22,
+      fileCount: 22,
+      entriesPreview: ['packages/core/src/index.ts', 'apps/desktop/src/App.tsx'],
+    });
+
+    // The archive from the reported failure: three pictures, announced as a finished website.
+    const pictures = { filePath: fakeZip, conversationId: 'c_pics', workspaceRoot: tmp, fileSize: 1622, fileCount: 3, entriesPreview: ['assets/images/hero.svg', 'assets/images/product-1.svg', 'assets/images/product-2.svg'] };
+    const website = path.join(tmp, 'website.zip');
+    const icons = path.join(tmp, 'icon-pack.zip');
+    await Promise.all([website, icons].map((f) => fs.writeFile(f, 'x')));
+    await mgr.registerArtifact({ ...pictures, filePath: website });
+    await mgr.registerArtifact({ ...pictures, filePath: icons, conversationId: 'c_icons' });
+
+    const count = await mgr.revalidateAll();
+    assert.equal(count, 2);
+    assert.equal((await mgr.listArtifacts({ conversationId: 'c_pics' }))[0].artifactState, 'invalidated');
+    assert.equal((await mgr.listArtifacts({ conversationId: 'c_icons' }))[0].artifactState, 'current', 'a picture archive that claims nothing else stays valid');
+    const list = await mgr.listArtifacts({ conversationId: 'c_old' });
+    assert.equal(list[0].verificationStatus, 'invalidated');
+    assert.equal(list[0].artifactState, 'invalidated');
 
     await fs.rm(tmp, { recursive: true, force: true });
   });

@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import crypto from 'node:crypto';
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +10,12 @@ let mainWindow: BrowserWindow | null = null;
 
 async function createWindow() {
   const port = Number(process.env.NEXORA_PORT || 4242);
-  await startNexoraServer(port, process.cwd());
+  // New secret per launch; only this window's requests carry it, so web pages cannot use the API.
+  const accessToken = crypto.randomBytes(32).toString('hex');
+  await startNexoraServer(port, process.cwd(), { accessToken });
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: [`http://127.0.0.1:${port}/*`] }, (details, done) => {
+    done({ requestHeaders: { ...details.requestHeaders, 'x-nexora-token': accessToken } });
+  });
 
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -18,10 +24,20 @@ async function createWindow() {
     minHeight: 700,
     title: 'NEXORA AI ENGINEER',
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
+      additionalArguments: [`--nexora-port=${port}`],
     },
+  });
+  // The window shows the app and nothing else; a link in a reply opens in the user's browser.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (url !== mainWindow?.webContents.getURL() && !url.startsWith(`http://127.0.0.1:${port}/`)) event.preventDefault();
   });
 
   if (process.env.VITE_DEV_SERVER_URL) {

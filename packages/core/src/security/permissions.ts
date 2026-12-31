@@ -41,9 +41,9 @@ export class PermissionManager {
   isRemembered(toolName: string, action: string): boolean {
     const exact = this.makeKey(toolName, action);
     if (this.sessionApprovals.has(exact) || this.rememberedApprovals.has(exact)) return true;
-    // Also match prefix patterns like "run_command::npm test"
+    // "npm test" also covers "npm test -- --watch=false", never "npm test && something else".
     for (const pattern of [...this.sessionApprovals, ...this.rememberedApprovals]) {
-      if (exact.startsWith(pattern)) return true;
+      if (exact.startsWith(pattern + ' ') && !/[;&|`$<>\n\\]/.test(exact.slice(pattern.length))) return true;
     }
     return false;
   }

@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import crypto from 'node:crypto';
+import yauzl from 'yauzl';
 import type * as archiverTypes from 'archiver';
 import { computeSha256 } from '../models/downloader.js';
 import { validatePath } from '../security/sandbox.js';
@@ -31,6 +33,7 @@ export const SENSITIVE_FILE_PATTERNS: RegExp[] = [
   /^\.DS_Store$/,
   /^Thumbs\.db$/i,
   /\.tmp$/i,
+  /\.zip$/i,
 ];
 
 export interface CreateZipOptions {
@@ -42,6 +45,8 @@ export interface CreateZipOptions {
   excludedFiles?: string[];
   compressionLevel?: number;
   requiredFiles?: string[];
+  /** Package exactly these relative paths; anything else in the folder is left out. */
+  exactFiles?: string[];
 }
 
 export interface ZipVerificationResult {
@@ -67,6 +72,16 @@ function isSensitiveOrExcluded(
   // Never allow sensitive credential/key/model files even if requested unless explicitly safe
   for (const pat of SENSITIVE_FILE_PATTERNS) {
     if (pat.test(baseName)) return true;
+  }
+
+  // Never allow NEXORA's own source tree to be packaged in a generated project export
+  if (
+    normalized.startsWith('packages/core/') ||
+    normalized.startsWith('packages/server/') ||
+    normalized.startsWith('packages/cli/') ||
+    normalized.startsWith('apps/desktop/')
+  ) {
+    return true;
   }
 
   for (const part of parts.slice(0, -1)) {
@@ -136,11 +151,13 @@ export async function createAndVerifyZip(opts: CreateZipOptions): Promise<ZipVer
   const explicitIncludes = new Set(
     (opts.includedFiles || []).map((f) => f.replace(/\\/g, '/')),
   );
-  const files = await collectFiles(
+  const collected = await collectFiles(
     srcCheck.resolvedPath,
     opts.excludedFiles || [],
     explicitIncludes,
   );
+  const exact = opts.exactFiles && new Set(opts.exactFiles.map((f) => f.replace(/\\/g, '/').replace(/^\.\//, '')));
+  const files = exact ? collected.filter((f) => exact.has(f.relPath)) : collected;
 
   if (files.length === 0) {
     return {
@@ -175,7 +192,49 @@ export async function createAndVerifyZip(opts: CreateZipOptions): Promise<ZipVer
     archive.finalize();
   });
 
-  return verifyZipArchive(outputPath, opts.requiredFiles);
+  const report = await verifyZipArchive(outputPath, opts.requiredFiles);
+  if (!report.ok) return report;
+  const mismatch = await compareWithSource(outputPath, files);
+  return mismatch ? { ...report, ok: false, error: mismatch } : report;
+}
+
+/** Reads every entry back and compares it with the file it came from. */
+async function compareWithSource(zipPath: string, files: Array<{ fullPath: string; relPath: string }>): Promise<string | null> {
+  const expected = new Map(files.map((f) => [f.relPath, f.fullPath]));
+  const packed = await hashZipEntries(zipPath);
+  const extra = [...packed.keys()].filter((name) => !expected.has(name));
+  if (extra.length > 0) return `Archive contains unexpected files: ${extra.slice(0, 5).join(', ')}`;
+  for (const [name, fullPath] of expected) {
+    const hash = packed.get(name);
+    if (!hash) return `Archive is missing ${name}`;
+    if (hash !== (await computeSha256(fullPath))) return `Archived copy of ${name} differs from the project file`;
+  }
+  return null;
+}
+
+export async function hashZipEntries(zipPath: string): Promise<Map<string, string>> {
+  return new Promise((resolve, reject) => {
+    const out = new Map<string, string>();
+    yauzl.open(zipPath, { lazyEntries: true }, (err, zip) => {
+      if (err || !zip) return reject(err ?? new Error('Failed to open ZIP archive'));
+      zip.on('error', reject);
+      zip.on('end', () => resolve(out));
+      zip.on('entry', (entry) => {
+        if (/\/$/.test(entry.fileName)) return zip.readEntry();
+        zip.openReadStream(entry, (openErr, stream) => {
+          if (openErr || !stream) return reject(openErr ?? new Error(`Cannot read ${entry.fileName}`));
+          const hash = crypto.createHash('sha256');
+          stream.on('error', reject);
+          stream.on('data', (d) => hash.update(d));
+          stream.on('end', () => {
+            out.set(entry.fileName, hash.digest('hex'));
+            zip.readEntry();
+          });
+        });
+      });
+      zip.readEntry();
+    });
+  });
 }
 
 export async function verifyZipArchive(
@@ -200,11 +259,22 @@ export async function verifyZipArchive(
     const parsedEntries = await listZipEntries(zipPath);
     const entryNames = parsedEntries.map((e) => e.name);
     const entrySet = new Set(entryNames);
-    const missingRequired = requiredFiles.filter((req) => !entrySet.has(req.replace(/\\/g, '/')));
+    const forbiddenLeak = entryNames.filter(
+      (e) =>
+        e.startsWith('packages/core/') ||
+        e.startsWith('apps/desktop/') ||
+        e.endsWith('.zip') ||
+        e.includes('node_modules/'),
+    );
+    const missingRequired = requiredFiles.filter((req) => {
+      const norm = req.replace(/\\/g, '/').replace(/^\.\//, '');
+      // A project may be packaged inside one top-level folder; "about.html" never stands in for "pages/about.html".
+      return !entrySet.has(norm) && !entryNames.some((e) => e.endsWith('/' + norm) && e.split('/').length === norm.split('/').length + 1);
+    });
     const sha256 = await computeSha256(zipPath);
 
     return {
-      ok: parsedEntries.length > 0 && missingRequired.length === 0,
+      ok: parsedEntries.length > 0 && missingRequired.length === 0 && forbiddenLeak.length === 0,
       outputPath: zipPath,
       fileSize: stat.size,
       fileCount: parsedEntries.length,
@@ -212,11 +282,13 @@ export async function verifyZipArchive(
       entries: entryNames.slice(0, 100),
       missingRequired,
       error:
-        missingRequired.length > 0
-          ? `Missing required files in archive: ${missingRequired.join(', ')}`
-          : parsedEntries.length === 0
-            ? 'Archive contains 0 files.'
-            : undefined,
+        forbiddenLeak.length > 0
+          ? `Archive scope violation: unrelated/forbidden files included (${forbiddenLeak.slice(0, 5).join(', ')})`
+          : missingRequired.length > 0
+            ? `Missing required files in archive: ${missingRequired.join(', ')}`
+            : parsedEntries.length === 0
+              ? 'Archive contains 0 files.'
+              : undefined,
     };
   } catch (err) {
     return {
