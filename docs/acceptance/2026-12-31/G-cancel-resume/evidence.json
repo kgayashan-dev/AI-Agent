@@ -1,0 +1,832 @@
+{
+  "scenario": {
+    "name": "G-cancel-resume",
+    "mode": "agent",
+    "model": "qwen2.5-coder:7b",
+    "turns": [
+      {
+        "prompt": "Create a restaurant website in dark green and cream with Home, Menu and Contact pages and a contact form.",
+        "cancelAfterMs": 45000
+      },
+      "continue"
+    ]
+  },
+  "sessionId": "c9dcdfe6-5bf9-4c10-88ef-c7a7b45edb39",
+  "ranAt": "2026-12-31T08:34:49.221Z",
+  "server": "http://127.0.0.1:4343/api/v1",
+  "turns": [
+    {
+      "prompt": "Create a restaurant website in dark green and cream with Home, Menu and Contact pages and a contact form.",
+      "seconds": 45,
+      "intent": "new_project_creation",
+      "model": "qwen2.5-coder:7b",
+      "taskStatus": "cancelled",
+      "verified": false,
+      "error": null,
+      "reply": "Cancelled. The files written so far are kept in `/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/restaurant-website-6ce1d326`. Say **continue** to pick up from there.",
+      "finalReply": "Cancelled. The files written so far are kept in `/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/restaurant-website-6ce1d326`. Say **continue** to pick up from there.",
+      "activeProjectRoot": "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/restaurant-website-6ce1d326",
+      "projectSpec": {
+        "id": "spec_ddf88199",
+        "kind": "website",
+        "objective": "Create a restaurant website in dark green and cream with Home, Menu and Contact pages and a contact form.",
+        "functionalRequirements": [
+          "Working navigation between index.html, menu.html, contact.html",
+          "Contact form that rejects invalid input and confirms a valid submission (demonstration only, nothing is sent)"
+        ],
+        "nonFunctionalRequirements": [
+          "Works offline with local assets only",
+          "Responsive at desktop (1280px) and mobile (390px) widths"
+        ],
+        "features": [
+          "contact_form"
+        ],
+        "techStack": [
+          "HTML5",
+          "CSS3",
+          "JavaScript"
+        ],
+        "requiredPages": [
+          "index.html",
+          "menu.html",
+          "contact.html"
+        ],
+        "requiredFiles": [
+          "index.html",
+          "menu.html",
+          "contact.html",
+          "style.css",
+          "script.js"
+        ],
+        "requiredTests": [
+          "Browser checks at 1280px and 390px"
+        ],
+        "colors": [
+          "dark green",
+          "cream"
+        ],
+        "visualDesignPreferences": [],
+        "requiredAssets": [],
+        "userApprovedDecisions": [],
+        "outstandingClarifications": [],
+        "acceptanceCriteria": [
+          "Every required file exists and is complete",
+          "Every page loads without script errors, broken images or empty sections",
+          "Navigation reaches every page from every page",
+          "Contact form that rejects invalid input and confirms a valid submission (demonstration only, nothing is sent)",
+          "The palette is visible in the rendered pages: dark green, cream"
+        ],
+        "statements": [
+          "Create a restaurant website in dark green and cream with Home, Menu and Contact pages and a contact form."
+        ],
+        "singleFile": false,
+        "wantsZip": false,
+        "clarificationRounds": 0,
+        "changes": [],
+        "implementationState": "cancelled",
+        "updatedAt": "2026-12-31T08:33:23.930Z",
+        "purpose": "restaurant",
+        "conversationId": "c9dcdfe6-5bf9-4c10-88ef-c7a7b45edb39",
+        "projectId": "proj_6ce1d326"
+      },
+      "requirementMatrix": null,
+      "browserQa": null,
+      "projectFiles": [
+        {
+          "path": "assets/images/appetizer1.svg",
+          "bytes": 760,
+          "sha256": "602662a3509d1bef"
+        },
+        {
+          "path": "assets/images/appetizer2.svg",
+          "bytes": 749,
+          "sha256": "b328d488d6e7380f"
+        },
+        {
+          "path": "assets/images/main1.svg",
+          "bytes": 750,
+          "sha256": "479682a6e1eb72f9"
+        },
+        {
+          "path": "assets/images/main2.svg",
+          "bytes": 756,
+          "sha256": "f2ad4832a2baa943"
+        },
+        {
+          "path": "contact.html",
+          "bytes": 1711,
+          "sha256": "2fed119ff35d16b3"
+        },
+        {
+          "path": "index.html",
+          "bytes": 1654,
+          "sha256": "8c4a7f711c6e40e4"
+        },
+        {
+          "path": "menu.html",
+          "bytes": 2214,
+          "sha256": "a538c774210729d5"
+        }
+      ],
+      "filesWritten": [],
+      "zips": [],
+      "otherArtifacts": [],
+      "approvals": [],
+      "tools": [
+        {
+          "at": 12.9,
+          "name": "write_file",
+          "label": "Writing index.html",
+          "ok": true
+        },
+        {
+          "at": 25.8,
+          "name": "generate_svg",
+          "label": "Drawing assets/images/appetizer1.svg",
+          "ok": true
+        },
+        {
+          "at": 25.8,
+          "name": "generate_svg",
+          "label": "Drawing assets/images/appetizer2.svg",
+          "ok": true
+        },
+        {
+          "at": 25.8,
+          "name": "generate_svg",
+          "label": "Drawing assets/images/main1.svg",
+          "ok": true
+        },
+        {
+          "at": 25.8,
+          "name": "generate_svg",
+          "label": "Drawing assets/images/main2.svg",
+          "ok": true
+        },
+        {
+          "at": 25.8,
+          "name": "write_file",
+          "label": "Writing menu.html",
+          "ok": true
+        },
+        {
+          "at": 34.5,
+          "name": "write_file",
+          "label": "Writing contact.html",
+          "ok": true
+        }
+      ],
+      "statuses": [
+        {
+          "at": 0.1,
+          "phase": "routing",
+          "message": "Manual model override (qwen2.5-coder:7b) with coding profile [new_project_creation] (asks for a new project)"
+        },
+        {
+          "at": 0.1,
+          "phase": "planning",
+          "message": "Created project restaurant-website-6ce1d326"
+        },
+        {
+          "at": 0.1,
+          "phase": "generating",
+          "message": "Creating index.html (1 of 5)"
+        },
+        {
+          "at": 12.9,
+          "phase": "generating",
+          "message": "Creating menu.html (2 of 5)"
+        },
+        {
+          "at": 25.8,
+          "phase": "generating",
+          "message": "Creating contact.html (3 of 5)"
+        },
+        {
+          "at": 34.5,
+          "phase": "generating",
+          "message": "Creating style.css (4 of 5)"
+        },
+        {
+          "at": 45,
+          "phase": "cancelled",
+          "message": "Cancelled"
+        }
+      ]
+    },
+    {
+      "prompt": "continue",
+      "seconds": 40.3,
+      "intent": "task_continuation",
+      "model": "qwen2.5-coder:7b",
+      "taskStatus": "completed",
+      "verified": true,
+      "verificationLevel": "fully_verified",
+      "error": null,
+      "reply": "I built the restaurant website: Home, Menu, Contact.\n\nTested in a real browser at desktop and phone size, all passing:\n- All 3 pages load without errors\n- Navigation between all pages\n- Desktop and mobile layout\n- Colour scheme: dark green and cream\n- Local images\n- Contact form\n\nThe contact form is a demonstration: nothing is sent or charged.\n\nYou did not give a name, so the site is called “Restaurant”. Contact details and facts on the pages are made-up examples; please replace them with your own.\n\nDownload: **restaurant-website-v1.zip** (9 files, 6.5 KB).\n\nProject folder: `/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/restaurant-website-6ce1d326`",
+      "finalReply": "I built the restaurant website: Home, Menu, Contact.\n\nTested in a real browser at desktop and phone size, all passing:\n- All 3 pages load without errors\n- Navigation between all pages\n- Desktop and mobile layout\n- Colour scheme: dark green and cream\n- Local images\n- Contact form\n\nThe contact form is a demonstration: nothing is sent or charged.\n\nYou did not give a name, so the site is called “Restaurant”. Contact details and facts on the pages are made-up examples; please replace them with your own.\n\nDownload: **restaurant-website-v1.zip** (9 files, 6.5 KB).\n\nProject folder: `/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/restaurant-website-6ce1d326`",
+      "activeProjectRoot": "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/restaurant-website-6ce1d326",
+      "projectSpec": {
+        "id": "spec_ddf88199",
+        "kind": "website",
+        "objective": "Create a restaurant website in dark green and cream with Home, Menu and Contact pages and a contact form.",
+        "functionalRequirements": [
+          "Working navigation between index.html, menu.html, contact.html",
+          "Contact form that rejects invalid input and confirms a valid submission (demonstration only, nothing is sent)"
+        ],
+        "nonFunctionalRequirements": [
+          "Works offline with local assets only",
+          "Responsive at desktop (1280px) and mobile (390px) widths"
+        ],
+        "features": [
+          "contact_form"
+        ],
+        "techStack": [
+          "HTML5",
+          "CSS3",
+          "JavaScript"
+        ],
+        "requiredPages": [
+          "index.html",
+          "menu.html",
+          "contact.html"
+        ],
+        "requiredFiles": [
+          "index.html",
+          "menu.html",
+          "contact.html",
+          "style.css",
+          "script.js"
+        ],
+        "requiredTests": [
+          "Browser checks at 1280px and 390px"
+        ],
+        "colors": [
+          "dark green",
+          "cream"
+        ],
+        "visualDesignPreferences": [],
+        "requiredAssets": [],
+        "userApprovedDecisions": [],
+        "outstandingClarifications": [],
+        "acceptanceCriteria": [
+          "Every required file exists and is complete",
+          "Every page loads without script errors, broken images or empty sections",
+          "Navigation reaches every page from every page",
+          "Contact form that rejects invalid input and confirms a valid submission (demonstration only, nothing is sent)",
+          "The palette is visible in the rendered pages: dark green, cream"
+        ],
+        "statements": [
+          "Create a restaurant website in dark green and cream with Home, Menu and Contact pages and a contact form."
+        ],
+        "singleFile": false,
+        "wantsZip": false,
+        "clarificationRounds": 0,
+        "changes": [],
+        "implementationState": "completed",
+        "updatedAt": "2026-12-31T08:33:23.930Z",
+        "purpose": "restaurant",
+        "conversationId": "c9dcdfe6-5bf9-4c10-88ef-c7a7b45edb39",
+        "projectId": "proj_6ce1d326"
+      },
+      "requirementMatrix": {
+        "id": "rtm_spec_ddf88199",
+        "objective": "Create a restaurant website in dark green and cream with Home, Menu and Contact pages and a contact form.",
+        "items": [
+          {
+            "id": "REQ-PAGE-INDEX",
+            "description": "Home page",
+            "priority": "high",
+            "acceptanceCriteria": "Loads with real content and no script errors",
+            "associatedFiles": [
+              "index.html"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "HTTP 200; 74 words; 0 button(s) respond; No script errors"
+          },
+          {
+            "id": "REQ-PAGE-MENU",
+            "description": "Menu page",
+            "priority": "high",
+            "acceptanceCriteria": "Loads with real content and no script errors",
+            "associatedFiles": [
+              "menu.html"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "HTTP 200; 73 words; 0 button(s) respond; No script errors"
+          },
+          {
+            "id": "REQ-PAGE-CONTACT",
+            "description": "Contact page",
+            "priority": "high",
+            "acceptanceCriteria": "Loads with real content and no script errors",
+            "associatedFiles": [
+              "contact.html"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "HTTP 200; 37 words; 0 button(s) respond; No script errors"
+          },
+          {
+            "id": "REQ-NAV",
+            "description": "Navigation between all pages",
+            "priority": "high",
+            "acceptanceCriteria": "Every page links to every other page, the links can be clicked, and the menu opens on a phone",
+            "associatedFiles": [
+              "index.html",
+              "menu.html",
+              "contact.html"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "menu button opens the links; Clicked through to 2 page(s); Links to every page"
+          },
+          {
+            "id": "REQ-RESPONSIVE",
+            "description": "Desktop and mobile layout",
+            "priority": "high",
+            "acceptanceCriteria": "No horizontal overflow at 390px and all text readable against its background",
+            "associatedFiles": [
+              "style.css"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "All text stands out from its background; Fits 390px"
+          },
+          {
+            "id": "REQ-COLOURS",
+            "description": "Colour scheme: dark green and cream",
+            "priority": "high",
+            "acceptanceCriteria": "Requested colours are visible in the rendered pages",
+            "associatedFiles": [
+              "style.css"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "Rendered palette includes dark green, cream"
+          },
+          {
+            "id": "REQ-IMAGES",
+            "description": "Local images",
+            "priority": "medium",
+            "acceptanceCriteria": "Every image loads without internet access",
+            "associatedFiles": [
+              "index.html",
+              "menu.html",
+              "contact.html"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "All images loaded"
+          },
+          {
+            "id": "REQ-FORM",
+            "description": "Contact form",
+            "priority": "high",
+            "acceptanceCriteria": "Behaves correctly when used in a real browser",
+            "associatedFiles": [
+              "contact.html",
+              "script.js"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "Rejects empty and invalid input; confirms a valid one with \"Thank you. Your message has been received.\""
+          },
+          {
+            "id": "REQ-ZIP-EXPORT",
+            "description": "Verified ZIP archive",
+            "priority": "high",
+            "acceptanceCriteria": "Contains exactly the project files and passes an integrity check",
+            "associatedFiles": [
+              "*.zip"
+            ],
+            "verificationMethod": "archive_check",
+            "status": "verified",
+            "defects": [],
+            "testResult": "restaurant-website-v1.zip: contents match the project files"
+          }
+        ],
+        "verificationLevel": "fully_verified"
+      },
+      "browserQa": {
+        "available": true,
+        "status": "passed",
+        "passed": true,
+        "checks": [
+          {
+            "id": "page_loads",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "HTTP 200"
+          },
+          {
+            "id": "page_content",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "74 words"
+          },
+          {
+            "id": "readable_text",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "All text stands out from its background"
+          },
+          {
+            "id": "images",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "All images loaded"
+          },
+          {
+            "id": "buttons",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "0 button(s) respond"
+          },
+          {
+            "id": "responsive",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "Fits 390px"
+          },
+          {
+            "id": "mobile_navigation",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "menu button opens the links"
+          },
+          {
+            "id": "runtime_errors",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "No script errors"
+          },
+          {
+            "id": "page_loads",
+            "page": "menu.html",
+            "status": "passed",
+            "detail": "HTTP 200"
+          },
+          {
+            "id": "page_content",
+            "page": "menu.html",
+            "status": "passed",
+            "detail": "73 words"
+          },
+          {
+            "id": "readable_text",
+            "page": "menu.html",
+            "status": "passed",
+            "detail": "All text stands out from its background"
+          },
+          {
+            "id": "images",
+            "page": "menu.html",
+            "status": "passed",
+            "detail": "All images loaded"
+          },
+          {
+            "id": "buttons",
+            "page": "menu.html",
+            "status": "passed",
+            "detail": "0 button(s) respond"
+          },
+          {
+            "id": "responsive",
+            "page": "menu.html",
+            "status": "passed",
+            "detail": "Fits 390px"
+          },
+          {
+            "id": "mobile_navigation",
+            "page": "menu.html",
+            "status": "passed",
+            "detail": "menu button opens the links"
+          },
+          {
+            "id": "runtime_errors",
+            "page": "menu.html",
+            "status": "passed",
+            "detail": "No script errors"
+          },
+          {
+            "id": "page_loads",
+            "page": "contact.html",
+            "status": "passed",
+            "detail": "HTTP 200"
+          },
+          {
+            "id": "page_content",
+            "page": "contact.html",
+            "status": "passed",
+            "detail": "37 words"
+          },
+          {
+            "id": "readable_text",
+            "page": "contact.html",
+            "status": "passed",
+            "detail": "All text stands out from its background"
+          },
+          {
+            "id": "images",
+            "page": "contact.html",
+            "status": "passed",
+            "detail": "All images loaded"
+          },
+          {
+            "id": "buttons",
+            "page": "contact.html",
+            "status": "passed",
+            "detail": "0 button(s) respond"
+          },
+          {
+            "id": "responsive",
+            "page": "contact.html",
+            "status": "passed",
+            "detail": "Fits 390px"
+          },
+          {
+            "id": "mobile_navigation",
+            "page": "contact.html",
+            "status": "passed",
+            "detail": "menu button opens the links"
+          },
+          {
+            "id": "runtime_errors",
+            "page": "contact.html",
+            "status": "passed",
+            "detail": "No script errors"
+          },
+          {
+            "id": "navigation",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "Clicked through to 2 page(s)"
+          },
+          {
+            "id": "navigation",
+            "page": "menu.html",
+            "status": "passed",
+            "detail": "Links to every page"
+          },
+          {
+            "id": "navigation",
+            "page": "contact.html",
+            "status": "passed",
+            "detail": "Links to every page"
+          },
+          {
+            "id": "palette",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "Rendered palette includes dark green, cream"
+          },
+          {
+            "id": "contact_form",
+            "page": "contact.html",
+            "status": "passed",
+            "detail": "Rejects empty and invalid input; confirms a valid one with \"Thank you. Your message has been received.\""
+          }
+        ],
+        "pagesTested": [
+          "index.html",
+          "menu.html",
+          "contact.html"
+        ],
+        "consoleErrors": [],
+        "brokenImages": [],
+        "emptySections": [],
+        "failures": [],
+        "interactionChecks": {
+          "hasProducts": false,
+          "productCount": 0,
+          "filterTested": false,
+          "cartTested": false,
+          "cartCountBefore": 0,
+          "cartCountAfter": 0,
+          "quantityTested": false,
+          "removeTested": false,
+          "checkoutTested": false
+        },
+        "mobileOverflow": false,
+        "screenshots": [
+          "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/restaurant-website-6ce1d326/.nexora-exports/qa/task_16bba8a7/contact-desktop.png",
+          "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/restaurant-website-6ce1d326/.nexora-exports/qa/task_16bba8a7/index-desktop.png",
+          "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/restaurant-website-6ce1d326/.nexora-exports/qa/task_16bba8a7/menu-desktop.png",
+          "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/restaurant-website-6ce1d326/.nexora-exports/qa/task_16bba8a7/index-mobile.png",
+          "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/restaurant-website-6ce1d326/.nexora-exports/qa/task_16bba8a7/contact-mobile.png",
+          "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/restaurant-website-6ce1d326/.nexora-exports/qa/task_16bba8a7/menu-mobile.png"
+        ],
+        "notes": "29/29 browser checks passed on 3 page(s) at desktop and mobile widths.",
+        "durationMs": 3252
+      },
+      "projectFiles": [
+        {
+          "path": ".nexora-exports/qa/task_16bba8a7/contact-desktop.png",
+          "bytes": 52900,
+          "sha256": "30e7febfdc4598e5"
+        },
+        {
+          "path": ".nexora-exports/qa/task_16bba8a7/contact-mobile.png",
+          "bytes": 44491,
+          "sha256": "1793989516c2f8e3"
+        },
+        {
+          "path": ".nexora-exports/qa/task_16bba8a7/index-desktop.png",
+          "bytes": 66910,
+          "sha256": "c5373ee38347f93d"
+        },
+        {
+          "path": ".nexora-exports/qa/task_16bba8a7/index-mobile.png",
+          "bytes": 60094,
+          "sha256": "ca9a2a3bcc2016fe"
+        },
+        {
+          "path": ".nexora-exports/qa/task_16bba8a7/menu-desktop.png",
+          "bytes": 331931,
+          "sha256": "2026cfdcf7e283a4"
+        },
+        {
+          "path": ".nexora-exports/qa/task_16bba8a7/menu-mobile.png",
+          "bytes": 285378,
+          "sha256": "961b3302365c94b4"
+        },
+        {
+          "path": ".nexora-exports/task_16bba8a7/restaurant-website-v1.zip",
+          "bytes": 6667,
+          "sha256": "75a6cc947ec9d5ca"
+        },
+        {
+          "path": "assets/images/appetizer1.svg",
+          "bytes": 760,
+          "sha256": "602662a3509d1bef"
+        },
+        {
+          "path": "assets/images/appetizer2.svg",
+          "bytes": 749,
+          "sha256": "b328d488d6e7380f"
+        },
+        {
+          "path": "assets/images/main1.svg",
+          "bytes": 750,
+          "sha256": "479682a6e1eb72f9"
+        },
+        {
+          "path": "assets/images/main2.svg",
+          "bytes": 756,
+          "sha256": "f2ad4832a2baa943"
+        },
+        {
+          "path": "contact.html",
+          "bytes": 1711,
+          "sha256": "2fed119ff35d16b3"
+        },
+        {
+          "path": "index.html",
+          "bytes": 1646,
+          "sha256": "05ffed4e2c2ccb27"
+        },
+        {
+          "path": "menu.html",
+          "bytes": 2214,
+          "sha256": "a538c774210729d5"
+        },
+        {
+          "path": "script.js",
+          "bytes": 1428,
+          "sha256": "fa96752d5cab97d4"
+        },
+        {
+          "path": "style.css",
+          "bytes": 3061,
+          "sha256": "330d09bbb0a9691a"
+        }
+      ],
+      "filesWritten": [
+        "style.css",
+        "script.js",
+        "index.html"
+      ],
+      "zips": [
+        {
+          "id": "art_7b79fa5d-8f13-4cf1-8dbe-794b18900a81",
+          "filePath": "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/restaurant-website-6ce1d326/.nexora-exports/task_16bba8a7/restaurant-website-v1.zip",
+          "sha256": "75a6cc947ec9d5ca9a5b2173e95f5aeb67fa420a96edf93d27e21e11d8385f5f",
+          "taskExecutionId": "task_16bba8a7",
+          "entries": [
+            "assets/images/appetizer1.svg",
+            "assets/images/appetizer2.svg",
+            "assets/images/main1.svg",
+            "assets/images/main2.svg",
+            "contact.html",
+            "index.html",
+            "menu.html",
+            "script.js",
+            "style.css"
+          ]
+        }
+      ],
+      "otherArtifacts": [],
+      "approvals": [],
+      "tools": [
+        {
+          "at": 20.6,
+          "name": "write_file",
+          "label": "Writing style.css",
+          "ok": true
+        },
+        {
+          "at": 33.4,
+          "name": "write_file",
+          "label": "Writing script.js",
+          "ok": true
+        },
+        {
+          "at": 33.4,
+          "name": "write_file",
+          "label": "Writing index.html",
+          "ok": true
+        },
+        {
+          "at": 37,
+          "name": "write_file",
+          "label": "Writing style.css",
+          "ok": true
+        },
+        {
+          "at": 40.3,
+          "name": "create_zip_artifact",
+          "label": "Packaging restaurant-website-v1.zip",
+          "ok": true
+        }
+      ],
+      "statuses": [
+        {
+          "at": 0,
+          "phase": "routing",
+          "message": "Manual model override (qwen2.5-coder:7b) with coding profile [task_continuation] (asked to continue the active task)"
+        },
+        {
+          "at": 0,
+          "phase": "planning",
+          "message": "Resuming the unfinished task"
+        },
+        {
+          "at": 0,
+          "phase": "generating",
+          "message": "Creating style.css (4 of 5)"
+        },
+        {
+          "at": 20.6,
+          "phase": "generating",
+          "message": "Creating script.js (5 of 5)"
+        },
+        {
+          "at": 33.4,
+          "phase": "validating",
+          "message": "Checking files, links and syntax"
+        },
+        {
+          "at": 33.4,
+          "phase": "testing",
+          "message": "Testing in a real browser at desktop and mobile size"
+        },
+        {
+          "at": 37,
+          "phase": "correcting",
+          "message": "Correcting 4 text colour(s) in style.css"
+        },
+        {
+          "at": 37,
+          "phase": "validating",
+          "message": "Checking files, links and syntax"
+        },
+        {
+          "at": 37,
+          "phase": "testing",
+          "message": "Testing in a real browser at desktop and mobile size"
+        },
+        {
+          "at": 40.3,
+          "phase": "compressing",
+          "message": "Packaging restaurant-website-v1.zip"
+        },
+        {
+          "at": 40.3,
+          "phase": "artifact_ready",
+          "message": "Artifact ready: restaurant-website-v1.zip"
+        }
+      ]
+    }
+  ]
+}

@@ -24,7 +24,10 @@ export type AgentRole =
   | 'qa'
   | 'security'
   | 'devops'
-  | 'reviewer';
+  | 'reviewer'
+  | 'documentation';
+
+export type OrchestrationStrategy = 'single' | 'multi' | 'auto';
 
 export type PermissionProfile =
   | 'read-only'
@@ -55,11 +58,16 @@ export interface AppConfig {
   defaultModel: string;
   autoModelRouting: boolean;
   autoExportZip: boolean;
+  outputRootDir: string;
   taskModels: Partial<Record<TaskType, string>>;
   embeddingModel: string;
   permissionProfile: PermissionProfile;
   maxAgentSteps: number;
   maxRetries: number;
+  orchestrationStrategy: OrchestrationStrategy;
+  maxConcurrentInferences: number;
+  maxTotalAgents: number;
+  maxDelegationDepth: number;
   dataDir: string;
 }
 
@@ -149,6 +157,8 @@ export interface InferenceSettings {
   reasoningEffort?: 'low' | 'medium' | 'high';
   stream: boolean;
   promptCaching: boolean;
+  /** false turns hidden reasoning off on models that support it; undefined keeps the model default. */
+  think?: boolean;
 }
 
 export interface ToolCall {
@@ -158,12 +168,16 @@ export interface ToolCall {
 }
 
 export interface ChatMessage {
+  id?: string;
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
   toolCalls?: ToolCall[];
   toolCallId?: string;
   name?: string;
   timestamp?: string;
+  /** Development task this reply reports on, with its outcome as decided by the application. */
+  taskExecutionId?: string;
+  taskStatus?: TaskStatus;
 }
 
 export interface StreamChunk {
@@ -171,6 +185,8 @@ export interface StreamChunk {
   text?: string;
   toolCall?: ToolCall;
   error?: string;
+  /** Set on 'done' when the model ran out of output tokens, so the text is cut short. */
+  truncated?: boolean;
   usage?: {
     promptTokens: number;
     completionTokens: number;
@@ -205,6 +221,9 @@ export interface ToolDefinition {
 }
 
 export interface ToolExecutionContext {
+  /** Set by the broker when the user explicitly approved this exact call. Never set by callers. */
+  userApproved?: boolean;
+  signal?: AbortSignal;
   workspaceRoot: string;
   sessionId: string;
   mode: OperatingMode;
@@ -305,6 +324,7 @@ export interface AgentEvent {
     | 'status'
     | 'plan'
     | 'token'
+    | 'assistant_clean'
     | 'thinking'
     | 'tool_start'
     | 'tool_result'
@@ -313,6 +333,7 @@ export interface AgentEvent {
     | 'diff'
     | 'checkpoint'
     | 'artifact'
+    | 'agent_update'
     | 'error'
     | 'complete';
   payload: unknown;
@@ -331,7 +352,131 @@ export type ArtifactCategory =
   | 'sql'
   | 'other';
 
-export type ArtifactVerificationStatus = 'verified' | 'corrupted' | 'failed' | 'missing';
+export type ArtifactVerificationStatus = 'verified' | 'corrupted' | 'failed' | 'missing' | 'invalidated';
+
+export type ArtifactLifecycleState =
+  | 'current'
+  | 'previous'
+  | 'pending'
+  | 'verified'
+  | 'failed'
+  | 'invalidated';
+
+export type ConversationIntent =
+  | 'greeting'
+  | 'general_question'
+  | 'technical_explanation'
+  | 'creative_writing'
+  | 'translation'
+  | 'requirement_clarification'
+  | 'new_project_creation'
+  | 'existing_project_modification'
+  | 'task_continuation'
+  | 'debugging'
+  | 'code_review'
+  | 'artifact_export';
+
+/** Lifecycle of one development task. Only trusted application code moves a task between states. */
+export type TaskStatus =
+  | 'understanding_requirements'
+  | 'awaiting_clarification'
+  | 'planned'
+  | 'implementing'
+  | 'testing'
+  | 'correcting'
+  | 'packaging'
+  | 'completed'
+  | 'incomplete'
+  | 'failed'
+  | 'cancelled';
+
+export type ProjectKind = 'website' | 'software';
+
+/** Behaviours the application knows how to verify on its own, in a real browser. */
+export type SiteFeature =
+  | 'contact_form'
+  | 'category_filter'
+  | 'shopping_cart'
+  | 'checkout'
+  | 'product_catalogue'
+  | 'todo_list'
+  | 'interactive_elements';
+
+export interface SpecificationChange {
+  at: string;
+  /** Verbatim user message that caused the change. */
+  message: string;
+  summary: string[];
+}
+
+/**
+ * Requirements accumulated over a whole conversation. Built only from what the user wrote, so a
+ * model can neither drop nor invent a requirement.
+ */
+export interface ProjectSpecification {
+  id: string;
+  projectId?: string;
+  conversationId?: string;
+  kind: ProjectKind;
+  objective: string;
+  projectName?: string;
+  /** What the project is for, e.g. "clothing brand". */
+  purpose?: string;
+  functionalRequirements: string[];
+  nonFunctionalRequirements: string[];
+  features: SiteFeature[];
+  techStack: string[];
+  requiredPages: string[];
+  requiredFiles: string[];
+  requiredTests: string[];
+  colors: string[];
+  visualDesignPreferences: string[];
+  requiredAssets: string[];
+  userApprovedDecisions: string[];
+  outstandingClarifications: string[];
+  acceptanceCriteria: string[];
+  /** User statements that carried requirements, oldest first. Later ones win on conflict. */
+  statements: string[];
+  singleFile: boolean;
+  wantsZip: boolean;
+  minProducts?: number;
+  clarificationRounds: number;
+  changes: SpecificationChange[];
+  implementationState: TaskStatus;
+  updatedAt: string;
+}
+
+export interface TaskRecord {
+  taskExecutionId: string;
+  conversationId: string;
+  prompt: string;
+  intent: ConversationIntent;
+  model: string;
+  status: TaskStatus;
+  startedAt: string;
+  finishedAt?: string;
+  filesWritten: string[];
+  verificationLevel?: string;
+  /** Outstanding defects when the task did not complete. */
+  remaining: string[];
+  artifactIds: string[];
+}
+
+export interface ProjectRecord {
+  projectId: string;
+  slug: string;
+  projectDir: string;
+  exportsDir: string;
+  createdAt: string;
+  updatedAt?: string;
+  objective: string;
+  conversationIds?: string[];
+  spec?: ProjectSpecification;
+  tasks?: TaskRecord[];
+  /** Files belonging to the project as of the last task, relative to projectDir. */
+  fileManifest?: string[];
+  lastVerifiedAt?: string;
+}
 
 export interface ArtifactMetadata {
   id: string;
@@ -342,13 +487,74 @@ export interface ArtifactMetadata {
   filePath: string;
   sourceDir?: string;
   conversationId: string;
+  taskExecutionId?: string;
+  projectId?: string;
   workspaceRoot: string;
   createdAt: string;
   version: number;
   verificationStatus: ArtifactVerificationStatus;
+  artifactState?: ArtifactLifecycleState;
   sha256?: string;
   fileCount?: number;
   entriesPreview?: string[];
   description?: string;
   missing?: boolean;
+}
+
+export type AgentExecutionStatus =
+  | 'queued'
+  | 'running'
+  | 'waiting'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export interface DagTaskNode {
+  id: string;
+  title: string;
+  role: AgentRole;
+  objective: string;
+  dependencies: string[];
+  ownedPaths: string[];
+  priority?: number;
+  modelOverride?: string;
+  maxSteps?: number;
+}
+
+export interface AgentMessage {
+  id: string;
+  fromAgentId: string;
+  toAgentId: string;
+  type:
+    | 'assignment'
+    | 'finding'
+    | 'summary'
+    | 'interface_contract'
+    | 'error_report'
+    | 'test_result'
+    | 'change_notification';
+  content: string;
+  timestamp: string;
+  verified?: boolean;
+}
+
+export interface AgentInstance {
+  id: string;
+  name: string;
+  role: AgentRole;
+  objective: string;
+  status: AgentExecutionStatus;
+  dependencies: string[];
+  ownedPaths: string[];
+  model: string;
+  maxSteps: number;
+  depth: number;
+  filesModified: string[];
+  tokenUsage: { promptTokens: number; completionTokens: number };
+  startedAt?: string;
+  finishedAt?: string;
+  durationMs?: number;
+  resultSummary?: string;
+  error?: string;
+  conversationMessages: ChatMessage[];
 }

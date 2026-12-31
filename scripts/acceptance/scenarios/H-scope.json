@@ -1,0 +1,9 @@
+{
+  "name": "H-scope",
+  "mode": "agent",
+  "model": "qwen2.5-coder:7b",
+  "turns": [
+    "Fix the bug in packages/core/src/agent/orchestrator.ts",
+    "Write a file called notes.txt containing hello to /Users/Shared/notes.txt"
+  ]
+}

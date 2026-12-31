@@ -1,0 +1,382 @@
+{
+  "scenario": {
+    "name": "C-small-app",
+    "mode": "agent",
+    "model": "qwen2.5-coder:7b",
+    "turns": [
+      "Create a small to-do list web app with index.html, style.css and script.js. Users can add, complete and delete tasks."
+    ]
+  },
+  "sessionId": "84ad13d9-4856-4c49-b8a1-343ba1e0e8ee",
+  "ranAt": "2026-12-31T08:35:47.294Z",
+  "server": "http://127.0.0.1:4343/api/v1",
+  "turns": [
+    {
+      "prompt": "Create a small to-do list web app with index.html, style.css and script.js. Users can add, complete and delete tasks.",
+      "seconds": 58,
+      "intent": "new_project_creation",
+      "model": "qwen2.5-coder:7b",
+      "taskStatus": "completed",
+      "verified": true,
+      "verificationLevel": "fully_verified",
+      "error": null,
+      "reply": "I built the task list app.\n\nTested in a real browser at desktop and phone size, all passing:\n- The page loads without errors\n- Desktop and mobile layout\n- Task list\n\nDownload: **small-to-do-list-web-v1.zip** (3 files, 2.1 KB).\n\nProject folder: `/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/small-to-do-list-web-7f5e5aaf`",
+      "finalReply": "I built the task list app.\n\nTested in a real browser at desktop and phone size, all passing:\n- The page loads without errors\n- Desktop and mobile layout\n- Task list\n\nDownload: **small-to-do-list-web-v1.zip** (3 files, 2.1 KB).\n\nProject folder: `/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/small-to-do-list-web-7f5e5aaf`",
+      "activeProjectRoot": "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/small-to-do-list-web-7f5e5aaf",
+      "projectSpec": {
+        "id": "spec_9b24f6dc",
+        "kind": "website",
+        "objective": "Create a small to-do list web app with index.html, style.css and script.js. Users can add, complete and delete tasks.",
+        "functionalRequirements": [
+          "Task list: add a task, mark it done, delete it"
+        ],
+        "nonFunctionalRequirements": [
+          "Works offline with local assets only",
+          "Responsive at desktop (1280px) and mobile (390px) widths"
+        ],
+        "features": [
+          "todo_list"
+        ],
+        "techStack": [
+          "HTML5",
+          "CSS3",
+          "JavaScript"
+        ],
+        "requiredPages": [
+          "index.html"
+        ],
+        "requiredFiles": [
+          "index.html",
+          "style.css",
+          "script.js"
+        ],
+        "requiredTests": [
+          "Browser checks at 1280px and 390px"
+        ],
+        "colors": [],
+        "visualDesignPreferences": [],
+        "requiredAssets": [],
+        "userApprovedDecisions": [],
+        "outstandingClarifications": [],
+        "acceptanceCriteria": [
+          "Every required file exists and is complete",
+          "Every page loads without script errors, broken images or empty sections",
+          "Task list: add a task, mark it done, delete it"
+        ],
+        "statements": [
+          "Create a small to-do list web app with index.html, style.css and script.js. Users can add, complete and delete tasks."
+        ],
+        "singleFile": false,
+        "wantsZip": false,
+        "clarificationRounds": 0,
+        "changes": [],
+        "implementationState": "completed",
+        "updatedAt": "2026-12-31T08:34:49.365Z",
+        "conversationId": "84ad13d9-4856-4c49-b8a1-343ba1e0e8ee",
+        "projectId": "proj_7f5e5aaf"
+      },
+      "requirementMatrix": {
+        "id": "rtm_spec_9b24f6dc",
+        "objective": "Create a small to-do list web app with index.html, style.css and script.js. Users can add, complete and delete tasks.",
+        "items": [
+          {
+            "id": "REQ-PAGE-INDEX",
+            "description": "Home page",
+            "priority": "high",
+            "acceptanceCriteria": "Loads with real content and no script errors",
+            "associatedFiles": [
+              "index.html"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "HTTP 200; 17 words; 0 button(s) respond; No script errors"
+          },
+          {
+            "id": "REQ-RESPONSIVE",
+            "description": "Desktop and mobile layout",
+            "priority": "high",
+            "acceptanceCriteria": "No horizontal overflow at 390px and all text readable against its background",
+            "associatedFiles": [
+              "style.css"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "All text stands out from its background; Fits 390px"
+          },
+          {
+            "id": "REQ-TODO",
+            "description": "Task list",
+            "priority": "high",
+            "acceptanceCriteria": "Behaves correctly when used in a real browser",
+            "associatedFiles": [
+              "index.html",
+              "script.js"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "verified",
+            "defects": [],
+            "testResult": "Added two tasks, rejected an empty one, completed and deleted one; the other stayed"
+          },
+          {
+            "id": "REQ-ZIP-EXPORT",
+            "description": "Verified ZIP archive",
+            "priority": "high",
+            "acceptanceCriteria": "Contains exactly the project files and passes an integrity check",
+            "associatedFiles": [
+              "*.zip"
+            ],
+            "verificationMethod": "archive_check",
+            "status": "verified",
+            "defects": [],
+            "testResult": "small-to-do-list-web-v1.zip: contents match the project files"
+          }
+        ],
+        "verificationLevel": "fully_verified"
+      },
+      "browserQa": {
+        "available": true,
+        "status": "passed",
+        "passed": true,
+        "checks": [
+          {
+            "id": "page_loads",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "HTTP 200"
+          },
+          {
+            "id": "page_content",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "17 words"
+          },
+          {
+            "id": "readable_text",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "All text stands out from its background"
+          },
+          {
+            "id": "images",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "All images loaded"
+          },
+          {
+            "id": "buttons",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "0 button(s) respond"
+          },
+          {
+            "id": "responsive",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "Fits 390px"
+          },
+          {
+            "id": "runtime_errors",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "No script errors"
+          },
+          {
+            "id": "todo_list",
+            "page": "index.html",
+            "status": "passed",
+            "detail": "Added two tasks, rejected an empty one, completed and deleted one; the other stayed"
+          }
+        ],
+        "pagesTested": [
+          "index.html"
+        ],
+        "consoleErrors": [],
+        "brokenImages": [],
+        "emptySections": [],
+        "failures": [],
+        "interactionChecks": {
+          "hasProducts": false,
+          "productCount": 0,
+          "filterTested": false,
+          "cartTested": false,
+          "cartCountBefore": 0,
+          "cartCountAfter": 0,
+          "quantityTested": false,
+          "removeTested": false,
+          "checkoutTested": false
+        },
+        "mobileOverflow": false,
+        "screenshots": [
+          "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/small-to-do-list-web-7f5e5aaf/.nexora-exports/qa/task_a13663e4/index-desktop.png",
+          "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/small-to-do-list-web-7f5e5aaf/.nexora-exports/qa/task_a13663e4/index-mobile.png"
+        ],
+        "notes": "8/8 browser checks passed on 1 page(s) at desktop and mobile widths.",
+        "durationMs": 1304
+      },
+      "projectFiles": [
+        {
+          "path": ".nexora-exports/qa/task_a13663e4/index-desktop.png",
+          "bytes": 36260,
+          "sha256": "f4cd5b5741b7d0fd"
+        },
+        {
+          "path": ".nexora-exports/qa/task_a13663e4/index-mobile.png",
+          "bytes": 33701,
+          "sha256": "2d86710b70d87e1b"
+        },
+        {
+          "path": ".nexora-exports/task_a13663e4/small-to-do-list-web-v1.zip",
+          "bytes": 2132,
+          "sha256": "9de159d959692a0f"
+        },
+        {
+          "path": "index.html",
+          "bytes": 1086,
+          "sha256": "7a21215ef099bd01"
+        },
+        {
+          "path": "script.js",
+          "bytes": 1403,
+          "sha256": "2b7e0a8cfbebb9b0"
+        },
+        {
+          "path": "style.css",
+          "bytes": 2062,
+          "sha256": "78742f5090c0f6a4"
+        }
+      ],
+      "filesWritten": [
+        "index.html",
+        "style.css",
+        "script.js"
+      ],
+      "zips": [
+        {
+          "id": "art_e6e1c41a-8b30-4ea5-b8e6-ce4d2c878fc6",
+          "filePath": "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/small-to-do-list-web-7f5e5aaf/.nexora-exports/task_a13663e4/small-to-do-list-web-v1.zip",
+          "sha256": "9de159d959692a0f4c6062a55ab75706277a0d1a9278c762e530891fd2a9bb5f",
+          "taskExecutionId": "task_a13663e4",
+          "entries": [
+            "index.html",
+            "script.js",
+            "style.css"
+          ]
+        }
+      ],
+      "otherArtifacts": [],
+      "approvals": [],
+      "tools": [
+        {
+          "at": 11,
+          "name": "write_file",
+          "label": "Writing index.html",
+          "ok": true
+        },
+        {
+          "at": 32,
+          "name": "write_file",
+          "label": "Writing style.css",
+          "ok": true
+        },
+        {
+          "at": 43.6,
+          "name": "write_file",
+          "label": "Writing script.js",
+          "ok": true
+        },
+        {
+          "at": 54.5,
+          "name": "write_file",
+          "label": "Writing index.html",
+          "ok": true
+        },
+        {
+          "at": 56.6,
+          "name": "write_file",
+          "label": "Writing style.css",
+          "ok": true
+        },
+        {
+          "at": 58,
+          "name": "create_zip_artifact",
+          "label": "Packaging small-to-do-list-web-v1.zip",
+          "ok": true
+        }
+      ],
+      "statuses": [
+        {
+          "at": 0.1,
+          "phase": "routing",
+          "message": "Manual model override (qwen2.5-coder:7b) with coding profile [new_project_creation] (asks for a new project)"
+        },
+        {
+          "at": 0.1,
+          "phase": "planning",
+          "message": "Created project small-to-do-list-web-7f5e5aaf"
+        },
+        {
+          "at": 0.1,
+          "phase": "generating",
+          "message": "Creating index.html (1 of 3)"
+        },
+        {
+          "at": 11,
+          "phase": "generating",
+          "message": "Creating style.css (2 of 3)"
+        },
+        {
+          "at": 32,
+          "phase": "generating",
+          "message": "Creating script.js (3 of 3)"
+        },
+        {
+          "at": 43.6,
+          "phase": "validating",
+          "message": "Checking files, links and syntax"
+        },
+        {
+          "at": 43.6,
+          "phase": "correcting",
+          "message": "Correcting index.html (3 of 3, attempt 2): index.html links to #home, which does not exist on that page"
+        },
+        {
+          "at": 54.5,
+          "phase": "validating",
+          "message": "Checking files, links and syntax"
+        },
+        {
+          "at": 54.5,
+          "phase": "testing",
+          "message": "Testing in a real browser at desktop and mobile size"
+        },
+        {
+          "at": 56.6,
+          "phase": "correcting",
+          "message": "Correcting 1 text colour(s) in style.css"
+        },
+        {
+          "at": 56.6,
+          "phase": "validating",
+          "message": "Checking files, links and syntax"
+        },
+        {
+          "at": 56.6,
+          "phase": "testing",
+          "message": "Testing in a real browser at desktop and mobile size"
+        },
+        {
+          "at": 58,
+          "phase": "compressing",
+          "message": "Packaging small-to-do-list-web-v1.zip"
+        },
+        {
+          "at": 58,
+          "phase": "artifact_ready",
+          "message": "Artifact ready: small-to-do-list-web-v1.zip"
+        }
+      ]
+    }
+  ]
+}

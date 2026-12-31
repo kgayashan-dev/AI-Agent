@@ -1,28 +1,58 @@
 # NEXORA AI ENGINEER
 
-**NEXORA AI ENGINEER** is a locally hosted, offline-first autonomous AI software engineering platform built with TypeScript, Node.js, Electron, React, and Tailwind CSS.
+A local, offline-first AI software engineering app. It runs models on your own computer through Ollama (or another local backend), writes the files itself, tests the result in a real browser, and gives you a ZIP only when the checks pass. TypeScript, Node.js, Electron, React and Tailwind CSS.
 
-## Key Capabilities
-- **100% Local & Offline-First**: Runs against local inference backends (`Ollama`, `llama.cpp`, `MLX`, `LM Studio`, `vLLM`) with strict localhost enforcement (`offlineMode: true`, `cloudProvidersEnabled: false`).
-- **Intelligent Model Routing & Dynamic Profiles**: Automatically selects the best local model and inference parameters (`temperature`, `top_p`, `top_k`, `repeat_penalty`, `num_ctx`) for coding, reasoning, general chat, creative writing, and multilingual/Sinhala tasks, with manual override persistence.
-- **Operating Modes**: `CHAT`, `ASK`, `PLAN`, `AGENT`, `AUTONOMOUS`, and `REVIEW`.
-- **Collapsible Conversation History & Persistence**: Searchable, date/project-grouped, pinnable, archivable conversations with auto-generated titles and full message/diff/artifact restoration across restarts.
-- **Verified Local Artifacts & ZIP Export**: `create_zip_artifact` tool using `archiver` + `yauzl` with SHA-256 checksums, exclusion of `node_modules`/`.git`/`.env`/keys/model weights, interactive chat artifact cards, native Electron Save As / Reveal in Finder, and a dedicated collapsible Artifacts panel.
-- **Security Sandbox & Execution Broker**: Path/symlink escape prevention, command inspection, secret redaction, `<untrusted_data>` isolation, graphical approval popups, checkpoints/undo, and a searchable audit log.
+## What it does
 
-## Quick Start
+- **Talks normally.** Questions and creative requests get a plain reply. They never create a project.
+- **Builds websites over several messages.** Your requirements are collected into one specification and one project. Every page, link, form, filter, cart and menu is then tried out in Chromium at desktop and phone size.
+- **Changes existing projects.** The same folder is reused. A change that breaks a working site is undone.
+- **Reports honestly.** A task ends as completed, incomplete, failed or cancelled. The app writes that result from recorded checks, not the model. Say `continue` to resume an unfinished one.
+- **Other software.** Scripts and small programs are written through a tool loop and judged by the files on disk and the commands that ran. This is tested far less deeply than websites.
+- **Stays local.** Offline by default. Models that Ollama runs remotely are blocked.
+
+Operating modes: Chat, Ask, Plan, Agent, Autonomous and Review. Ask, Plan and Review cannot change files.
+
+## Quick start
+
+Requires Node.js 22.6 or later and [Ollama](https://ollama.com) with at least one model. `qwen2.5-coder:7b` is the one tested on a 16 GB Mac.
 
 ```bash
-# Install dependencies & build all packages
 npm install
+```
+
+Browser testing needs Chromium once. Without it, websites can be written but never marked as completed.
+
+```bash
+npx playwright install chromium
+```
+
+```bash
 npm run build
+```
 
-# Run unit tests
-npm test
-
-# Inspect hardware & runtimes
-node packages/cli/dist/index.js doctor
-
-# Start Desktop Application (includes local server on 127.0.0.1:4242)
+```bash
 npm --workspace=@nexora/desktop run start
 ```
+
+Check hardware and installed runtimes:
+
+```bash
+node packages/cli/dist/index.js doctor
+```
+
+## Tests
+
+```bash
+npm test
+```
+
+The live acceptance scenarios use a real model and take minutes. See [docs/acceptance](docs/acceptance/2026-12-31/README.md) for how to run them and for the recorded results.
+
+## Good to know
+
+- Generated projects are stored in `~/NEXORA-Workspace/Projects`, settings and conversations in `~/.nexora`.
+- If the model fails twice on a stylesheet or script, NEXORA uses its own standard version and says so in the reply.
+- Pictures are generated SVG illustrations. Contact details on generated pages are made-up examples.
+- Commands are confined by the operating system on macOS only. On Linux and Windows, commands that run project code always ask first.
+- Known limits and open work: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md).

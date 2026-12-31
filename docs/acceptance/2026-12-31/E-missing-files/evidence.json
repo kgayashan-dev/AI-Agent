@@ -1,0 +1,380 @@
+{
+  "scenario": {
+    "name": "E-missing-files",
+    "mode": "agent",
+    "model": "qwen2.5-coder:7b",
+    "turns": [
+      "Give me the ZIP of the project."
+    ],
+    "sessionId": "351303b0-9ded-4d3e-a195-e4bf27df37c0"
+  },
+  "sessionId": "351303b0-9ded-4d3e-a195-e4bf27df37c0",
+  "ranAt": "2026-12-31T08:38:02.082Z",
+  "server": "http://127.0.0.1:4343/api/v1",
+  "turns": [
+    {
+      "prompt": "Give me the ZIP of the project.",
+      "seconds": 0.1,
+      "intent": "artifact_export",
+      "model": "qwen2.5-coder:7b",
+      "taskStatus": "incomplete",
+      "verified": false,
+      "verificationLevel": "files_created",
+      "error": null,
+      "reply": "I did not create a download, because the project does not pass its checks:\n\n- Requested file \"index.html\" has not been created\n- Requested file \"about.html\" has not been created\n- Requested file \"services.html\" has not been created\n- Requested file \"contact.html\" has not been created\n- Requested file \"style.css\" has not been created\n- Requested file \"script.js\" has not been created\n\nSay **continue** and I will repair it.",
+      "finalReply": "I did not create a download, because the project does not pass its checks:\n\n- Requested file \"index.html\" has not been created\n- Requested file \"about.html\" has not been created\n- Requested file \"services.html\" has not been created\n- Requested file \"contact.html\" has not been created\n- Requested file \"style.css\" has not been created\n- Requested file \"script.js\" has not been created\n\nSay **continue** and I will repair it.",
+      "activeProjectRoot": "/private/tmp/claude-501/s/510620232678/scratchpad/live/ws/Projects/business-website-d3995316",
+      "projectSpec": {
+        "id": "spec_40cf0392",
+        "kind": "website",
+        "objective": "Website for: business",
+        "functionalRequirements": [
+          "Working navigation between index.html, about.html, services.html, contact.html",
+          "Contact form that rejects invalid input and confirms a valid submission (demonstration only, nothing is sent)",
+          "Interactive elements that visibly respond to the user"
+        ],
+        "nonFunctionalRequirements": [
+          "Works offline with local assets only",
+          "Responsive at desktop (1280px) and mobile (390px) widths"
+        ],
+        "features": [
+          "contact_form",
+          "interactive_elements"
+        ],
+        "techStack": [
+          "HTML5",
+          "CSS3",
+          "JavaScript"
+        ],
+        "requiredPages": [
+          "index.html",
+          "about.html",
+          "services.html",
+          "contact.html"
+        ],
+        "requiredFiles": [
+          "index.html",
+          "about.html",
+          "services.html",
+          "contact.html",
+          "style.css",
+          "script.js"
+        ],
+        "requiredTests": [
+          "Browser checks at 1280px and 390px"
+        ],
+        "colors": [
+          "maroon",
+          "white"
+        ],
+        "visualDesignPreferences": [],
+        "requiredAssets": [],
+        "userApprovedDecisions": [],
+        "outstandingClarifications": [],
+        "acceptanceCriteria": [
+          "Every required file exists and is complete",
+          "Every page loads without script errors, broken images or empty sections",
+          "Navigation reaches every page from every page",
+          "Contact form that rejects invalid input and confirms a valid submission (demonstration only, nothing is sent)",
+          "Interactive elements that visibly respond to the user",
+          "The palette is visible in the rendered pages: maroon, white"
+        ],
+        "statements": [
+          "Can you develop a web site?",
+          "Business, color is maroon and white, pages including home, about, services and contact, consist of interactive elements or forms too."
+        ],
+        "singleFile": false,
+        "wantsZip": true,
+        "clarificationRounds": 1,
+        "changes": [
+          {
+            "at": "2026-12-31T06:58:29.333Z",
+            "message": "Business, color is maroon and white, pages including home, about, services and contact, consist of interactive elements or forms too.",
+            "summary": [
+              "purpose: business",
+              "colours: maroon and white",
+              "pages: index.html, about.html, services.html, contact.html",
+              "features: contact form, interactive elements"
+            ]
+          }
+        ],
+        "implementationState": "incomplete",
+        "updatedAt": "2026-12-31T06:58:29.333Z",
+        "conversationId": "351303b0-9ded-4d3e-a195-e4bf27df37c0",
+        "purpose": "business",
+        "projectId": "proj_d3995316"
+      },
+      "requirementMatrix": {
+        "id": "rtm_spec_40cf0392",
+        "objective": "Website for: business",
+        "items": [
+          {
+            "id": "REQ-PAGE-INDEX",
+            "description": "Home page",
+            "priority": "high",
+            "acceptanceCriteria": "Loads with real content and no script errors",
+            "associatedFiles": [
+              "index.html"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "pending",
+            "defects": [
+              "Missing file index.html"
+            ],
+            "testResult": "Missing: index.html"
+          },
+          {
+            "id": "REQ-PAGE-ABOUT",
+            "description": "About page",
+            "priority": "high",
+            "acceptanceCriteria": "Loads with real content and no script errors",
+            "associatedFiles": [
+              "about.html"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "pending",
+            "defects": [
+              "Missing file about.html"
+            ],
+            "testResult": "Missing: about.html"
+          },
+          {
+            "id": "REQ-PAGE-SERVICES",
+            "description": "Services page",
+            "priority": "high",
+            "acceptanceCriteria": "Loads with real content and no script errors",
+            "associatedFiles": [
+              "services.html"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "pending",
+            "defects": [
+              "Missing file services.html"
+            ],
+            "testResult": "Missing: services.html"
+          },
+          {
+            "id": "REQ-PAGE-CONTACT",
+            "description": "Contact page",
+            "priority": "high",
+            "acceptanceCriteria": "Loads with real content and no script errors",
+            "associatedFiles": [
+              "contact.html"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "pending",
+            "defects": [
+              "Missing file contact.html"
+            ],
+            "testResult": "Missing: contact.html"
+          },
+          {
+            "id": "REQ-NAV",
+            "description": "Navigation between all pages",
+            "priority": "high",
+            "acceptanceCriteria": "Every page links to every other page, the links can be clicked, and the menu opens on a phone",
+            "associatedFiles": [
+              "index.html",
+              "about.html",
+              "services.html",
+              "contact.html"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "pending",
+            "defects": [
+              "Missing file index.html",
+              "Missing file about.html",
+              "Missing file services.html",
+              "Missing file contact.html"
+            ],
+            "testResult": "Missing: index.html, about.html, services.html, contact.html"
+          },
+          {
+            "id": "REQ-RESPONSIVE",
+            "description": "Desktop and mobile layout",
+            "priority": "high",
+            "acceptanceCriteria": "No horizontal overflow at 390px and all text readable against its background",
+            "associatedFiles": [
+              "style.css"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "pending",
+            "defects": [
+              "Missing file style.css"
+            ],
+            "testResult": "Missing: style.css"
+          },
+          {
+            "id": "REQ-COLOURS",
+            "description": "Colour scheme: maroon and white",
+            "priority": "high",
+            "acceptanceCriteria": "Requested colours are visible in the rendered pages",
+            "associatedFiles": [
+              "style.css"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "pending",
+            "defects": [
+              "Missing file style.css"
+            ],
+            "testResult": "Missing: style.css"
+          },
+          {
+            "id": "REQ-IMAGES",
+            "description": "Local images",
+            "priority": "medium",
+            "acceptanceCriteria": "Every image loads without internet access",
+            "associatedFiles": [
+              "index.html",
+              "about.html",
+              "services.html",
+              "contact.html"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "pending",
+            "defects": [
+              "Missing file index.html",
+              "Missing file about.html",
+              "Missing file services.html",
+              "Missing file contact.html"
+            ],
+            "testResult": "Missing: index.html, about.html, services.html, contact.html"
+          },
+          {
+            "id": "REQ-FORM",
+            "description": "Contact form",
+            "priority": "high",
+            "acceptanceCriteria": "Behaves correctly when used in a real browser",
+            "associatedFiles": [
+              "contact.html",
+              "script.js"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "pending",
+            "defects": [
+              "Missing file contact.html",
+              "Missing file script.js"
+            ],
+            "testResult": "Missing: contact.html, script.js"
+          },
+          {
+            "id": "REQ-INTERACTIVE",
+            "description": "Interactive elements",
+            "priority": "high",
+            "acceptanceCriteria": "Behaves correctly when used in a real browser",
+            "associatedFiles": [
+              "index.html",
+              "script.js"
+            ],
+            "verificationMethod": "browser_qa",
+            "status": "pending",
+            "defects": [
+              "Missing file index.html",
+              "Missing file script.js"
+            ],
+            "testResult": "Missing: index.html, script.js"
+          },
+          {
+            "id": "REQ-ZIP-EXPORT",
+            "description": "Verified ZIP archive",
+            "priority": "high",
+            "acceptanceCriteria": "Contains exactly the project files and passes an integrity check",
+            "associatedFiles": [
+              "*.zip"
+            ],
+            "verificationMethod": "archive_check",
+            "status": "blocked",
+            "defects": [],
+            "testResult": "Packaging was blocked because other requirements are not met"
+          }
+        ],
+        "verificationLevel": "files_created"
+      },
+      "browserQa": null,
+      "projectFiles": [
+        {
+          "path": ".nexora-exports/qa/task_9ca0d771/about-desktop.png",
+          "bytes": 172213,
+          "sha256": "7127a95abcb6fa56"
+        },
+        {
+          "path": ".nexora-exports/qa/task_9ca0d771/about-mobile.png",
+          "bytes": 130426,
+          "sha256": "e63911433fd462e8"
+        },
+        {
+          "path": ".nexora-exports/qa/task_9ca0d771/contact-desktop.png",
+          "bytes": 55404,
+          "sha256": "37310e3a5bd15484"
+        },
+        {
+          "path": ".nexora-exports/qa/task_9ca0d771/contact-mobile.png",
+          "bytes": 45163,
+          "sha256": "4c8d1a89a393765d"
+        },
+        {
+          "path": ".nexora-exports/qa/task_9ca0d771/index-desktop.png",
+          "bytes": 75143,
+          "sha256": "ce27552f67a693f3"
+        },
+        {
+          "path": ".nexora-exports/qa/task_9ca0d771/index-mobile.png",
+          "bytes": 64113,
+          "sha256": "7b30e3aa1f2a79b8"
+        },
+        {
+          "path": ".nexora-exports/qa/task_9ca0d771/services-desktop.png",
+          "bytes": 325757,
+          "sha256": "504c2a59ceed7175"
+        },
+        {
+          "path": ".nexora-exports/qa/task_9ca0d771/services-mobile.png",
+          "bytes": 208665,
+          "sha256": "ab0b8c8427ab2f57"
+        },
+        {
+          "path": ".nexora-exports/task_9ca0d771/business-website-v1.zip",
+          "bytes": 8858,
+          "sha256": "6fddcafbe3a16a94"
+        },
+        {
+          "path": "assets/images/development.svg",
+          "bytes": 755,
+          "sha256": "7b33199195d83b47"
+        },
+        {
+          "path": "assets/images/marketing.svg",
+          "bytes": 758,
+          "sha256": "2c6cd567a5cdfe58"
+        },
+        {
+          "path": "assets/images/strategy.svg",
+          "bytes": 757,
+          "sha256": "6c4bf4f2474b38b5"
+        },
+        {
+          "path": "assets/images/team.svg",
+          "bytes": 744,
+          "sha256": "55b1a9743e1d8889"
+        }
+      ],
+      "filesWritten": [],
+      "zips": [],
+      "otherArtifacts": [],
+      "approvals": [],
+      "tools": [],
+      "statuses": [
+        {
+          "at": 0.1,
+          "phase": "routing",
+          "message": "Manual model override (qwen2.5-coder:7b) with coding profile [artifact_export] (asks for the project archive)"
+        },
+        {
+          "at": 0.1,
+          "phase": "validating",
+          "message": "Checking files, links and syntax"
+        }
+      ]
+    }
+  ]
+}

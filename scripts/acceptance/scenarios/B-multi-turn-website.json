@@ -1,0 +1,11 @@
+{
+  "name": "B-multi-turn-website",
+  "mode": "agent",
+  "model": "qwen2.5-coder:7b",
+  "turns": [
+    "Can you develop a website?",
+    "It is a business website.",
+    "Use a maroon and white colour scheme with Home, About, Services and Contact pages.",
+    "Include an interactive contact form and provide the completed project as a ZIP."
+  ]
+}

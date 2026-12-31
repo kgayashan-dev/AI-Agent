@@ -1,0 +1,112 @@
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+
+const TOKEN = 'test-token-123';
+let root: string;
+let port: number;
+let server: http.Server;
+let model: http.Server;
+let hang = false;
+
+const request = (method: string, url: string, headers: Record<string, string> = {}, body?: unknown) =>
+  new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }>((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: url, headers: { 'content-type': 'application/json', ...headers } }, (res) => {
+      let text = '';
+      res.on('data', (c) => (text += c));
+      res.on('end', () => resolve({ status: res.statusCode!, headers: res.headers, body: text }));
+    });
+    req.on('error', reject);
+    req.end(body ? JSON.stringify(body) : undefined);
+  });
+const events = (text: string) => text.split('\n\n').filter((b) => b.startsWith('data: ')).map((b) => JSON.parse(b.slice(6)));
+
+before(async () => {
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'nexora-server-'));
+  // Stand-in for Ollama, so no real model and no user data is touched.
+  model = http.createServer((req, res) => {
+    if (req.url === '/api/tags') return res.end(JSON.stringify({ models: [{ name: 'qwen2.5-coder:7b' }] }));
+    if (hang) return void res.flushHeaders();
+    res.end(JSON.stringify({ message: { content: 'Hello there.' }, done: true }) + '\n');
+  });
+  await new Promise<void>((r) => model.listen(0, '127.0.0.1', r));
+  process.env.NEXORA_DATA_DIR = path.join(root, 'data');
+  process.env.NEXORA_WORKSPACE_DIR = path.join(root, 'ws');
+  process.env.NEXORA_OLLAMA_URL = `http://127.0.0.1:${(model.address() as AddressInfo).port}`;
+  const { startNexoraServer } = await import('./index.js');
+  server = await startNexoraServer(0, root, { accessToken: TOKEN, allowedOrigins: ['http://localhost:5173'] });
+  port = (server.address() as AddressInfo).port;
+});
+after(async () => {
+  server.closeAllConnections();
+  server.close();
+  model.closeAllConnections();
+  model.close();
+  await fs.rm(root, { recursive: true, force: true });
+});
+
+describe('server access', () => {
+  it('rejects web pages, foreign hosts and wrong tokens; accepts the desktop window and local tools', async () => {
+    const status = async (headers: Record<string, string>, method = 'GET') => (await request(method, '/api/v1/config', headers)).status;
+    assert.equal(await status({ origin: 'https://evil.example' }), 403);
+    assert.equal(await status({ origin: 'null' }), 403);
+    assert.equal(await status({ origin: 'null', 'x-nexora-token': 'wrong' }), 403);
+    assert.equal(await status({ host: 'evil.example' }), 403);
+    assert.equal(await status({ 'sec-fetch-site': 'cross-site' }), 403);
+    assert.equal(await status({ origin: 'https://evil.example' }, 'OPTIONS'), 403);
+    assert.equal(await status({}), 200);
+    assert.equal(await status({ origin: 'http://localhost:5173' }), 200);
+    const window = await request('GET', '/api/v1/config', { origin: 'null', 'x-nexora-token': TOKEN });
+    assert.equal(window.status, 200);
+    assert.equal(window.headers['access-control-allow-origin'], 'null');
+  });
+
+  it('changes only user-editable settings', async () => {
+    const res = await request('PUT', '/api/v1/config', {}, { appName: 'Renamed', dataDir: '/tmp/elsewhere', cloudProvidersEnabled: true, maxAgentSteps: 'many' });
+    const cfg = JSON.parse(res.body);
+    assert.equal(cfg.appName, 'Renamed');
+    assert.equal(cfg.dataDir, path.join(root, 'data'));
+    assert.equal(cfg.cloudProvidersEnabled, false);
+    assert.equal(typeof cfg.maxAgentSteps, 'number');
+  });
+
+  it('refuses to pull models that run remotely', async () => {
+    assert.equal((await request('POST', '/api/v1/models/pull', {}, { model: 'glm-5.3-flash:cloud' })).status, 400);
+  });
+});
+
+describe('agent runs', () => {
+  it('streams a conversation to its end and stores it', async () => {
+    const res = await request('POST', '/api/v1/agent/run', {}, { prompt: 'Hello.', mode: 'agent', orchestrationStrategy: 'multi' });
+    const evs = events(res.body);
+    const done = evs.find((e) => e.type === 'complete');
+    assert.equal(done.payload.reply, 'Hello there.');
+    assert.equal(done.payload.verified, undefined);
+    assert.ok(!evs.some((e) => e.type === 'agent_update'), 'a greeting never starts several agents');
+    const id = evs.find((e) => e.payload?.sessionId).payload.sessionId;
+    assert.equal(JSON.parse((await request('GET', `/api/v1/sessions/${id}`)).body).messages.length, 2);
+  });
+
+  it('allows one run per conversation, and stops it when the client disconnects', async () => {
+    const session = JSON.parse((await request('POST', '/api/v1/sessions', {}, {})).body);
+    hang = true;
+    const first = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/api/v1/agent/run', headers: { 'content-type': 'application/json' } });
+    first.on('error', () => {});
+    const started = new Promise<void>((r) => first.on('response', (res) => res.once('data', () => r())));
+    first.end(JSON.stringify({ sessionId: session.id, prompt: 'What is an AI model?', mode: 'chat' }));
+    await started;
+    assert.equal((await request('POST', '/api/v1/agent/run', {}, { sessionId: session.id, prompt: 'Hello.' })).status, 409);
+    first.destroy();
+    hang = false;
+    let status = 409;
+    for (let i = 0; i < 40 && status === 409; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      status = (await request('POST', '/api/v1/agent/run', {}, { sessionId: session.id, prompt: 'Hello.' })).status;
+    }
+    assert.equal(status, 200, 'the abandoned run was released');
+  });
+});

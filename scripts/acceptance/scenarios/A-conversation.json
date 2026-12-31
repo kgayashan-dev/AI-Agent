@@ -1,0 +1,12 @@
+{
+  "name": "A-conversation",
+  "mode": "agent",
+  "model": "qwen2.5-coder:7b",
+  "turns": [
+    "Hello.",
+    "What is an AI model?",
+    "opus means?",
+    "Write a short poem about rain.",
+    "Explain what Node.js is in two sentences."
+  ]
+}

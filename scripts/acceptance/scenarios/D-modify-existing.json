@@ -1,0 +1,8 @@
+{
+  "name": "D-modify-existing",
+  "mode": "agent",
+  "model": "qwen2.5-coder:7b",
+  "turns": [
+    "Add a testimonials section with three client quotes to the home page."
+  ]
+}

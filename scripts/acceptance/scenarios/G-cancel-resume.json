@@ -1,0 +1,12 @@
+{
+  "name": "G-cancel-resume",
+  "mode": "agent",
+  "model": "qwen2.5-coder:7b",
+  "turns": [
+    {
+      "prompt": "Create a restaurant website in dark green and cream with Home, Menu and Contact pages and a contact form.",
+      "cancelAfterMs": 45000
+    },
+    "continue"
+  ]
+}

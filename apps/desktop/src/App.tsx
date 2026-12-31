@@ -8,12 +8,15 @@ import {
   Copy,
   Cpu,
   Download,
+  Edit3,
   FileCode2,
   FolderOpen,
   GitBranch,
+  GitFork,
   History,
   Lock,
   Moon,
+  MoreHorizontal,
   PanelLeftOpen,
   PanelRightOpen,
   Play,
@@ -35,8 +38,11 @@ import {
 import { ConversationSidebar, SessionSummaryItem } from './components/ConversationSidebar.js';
 import { ArtifactCard, ArtifactItem } from './components/ArtifactCard.js';
 import { ArtifactsPanel } from './components/ArtifactsPanel.js';
+import { MarkdownMessage } from './components/MarkdownMessage.js';
+import { API } from './api.js';
+import { applyEvent, ChatItem, restoreTimeline, TaskStatus } from './chatTimeline.js';
+import { AgentActivityItem, AgentActivityPanel } from './components/AgentActivityPanel.js';
 
-const API = 'http://127.0.0.1:4242/api/v1';
 
 type OperatingMode = 'chat' | 'ask' | 'plan' | 'agent' | 'autonomous' | 'review';
 type Tab = 'workspace' | 'models' | 'audit' | 'benchmarks' | 'settings';
@@ -61,12 +67,12 @@ interface DiffEntry {
   unifiedDiff: string;
 }
 
-interface ChatItem {
-  role: 'user' | 'assistant' | 'tool' | 'artifact';
-  content: string;
-  toolName?: string;
-  artifact?: ArtifactItem;
-}
+const STATUS_BADGE: Partial<Record<TaskStatus, { label: string; className: string }>> = {
+  completed: { label: 'Completed', className: 'bg-emerald-500/15 text-emerald-500' },
+  incomplete: { label: 'Not finished', className: 'bg-amber-500/15 text-amber-500' },
+  failed: { label: 'Failed', className: 'bg-rose-500/15 text-rose-500' },
+  cancelled: { label: 'Cancelled', className: 'bg-slate-500/15 text-slate-400' },
+};
 
 export default function App() {
   const [dark, setDark] = useState(true);
@@ -106,13 +112,20 @@ export default function App() {
     const saved = localStorage.getItem('nexora.artifactsOpen');
     return saved === null ? false : saved === 'true';
   });
+  const [agentsOpen, setAgentsOpen] = useState<boolean>(false);
+  const [agents, setAgents] = useState<AgentActivityItem[]>([]);
+  const [orchestrationStrategy, setOrchestrationStrategy] = useState<'auto' | 'single' | 'multi'>('auto');
   const [artifacts, setArtifacts] = useState<ArtifactItem[]>([]);
   const [showArchived, setShowArchived] = useState(false);
   const [messages, setMessages] = useState<ChatItem[]>([]);
   const [copiedMsgIdx, setCopiedMsgIdx] = useState<number | null>(null);
+  const [msgMenuIdx, setMsgMenuIdx] = useState<number | null>(null);
+  const [editingMsg, setEditingMsg] = useState<{ id: string; content: string } | null>(null);
+  const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; role: string; preview: string } | null>(null);
   const [prompt, setPrompt] = useState('');
   const [running, setRunning] = useState(false);
   const [statusText, setStatusText] = useState('Ready');
+  const [modeSuggestion, setModeSuggestion] = useState<string | null>(null);
   const [approval, setApproval] = useState<ApprovalReq | null>(null);
 
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
@@ -142,7 +155,7 @@ export default function App() {
       setSessions(sRes || []);
       setConfig(cRes);
     } catch {
-      setStatusText('Waiting for local Nexora server on 127.0.0.1:4242...');
+      setStatusText('Waiting for the local NEXORA server...');
     }
   };
 
@@ -160,21 +173,14 @@ export default function App() {
     const s = await res.json();
     setSessionId(s.id);
     localStorage.setItem('nexora.activeSessionId', s.id);
-    const restoredMsgs: ChatItem[] = (s.messages || []).map((m: any) => ({
-      role: m.role === 'tool' ? 'tool' : m.role === 'user' ? 'user' : 'assistant',
-      content: m.content || '',
-      toolName: m.name,
-    }));
     const convArtifacts: ArtifactItem[] = await fetch(
       `${API}/artifacts?conversationId=${encodeURIComponent(s.id)}`,
     )
       .then((r) => r.json())
       .catch(() => []);
-    setArtifacts(Array.isArray(convArtifacts) ? convArtifacts : []);
-    for (const art of convArtifacts) {
-      restoredMsgs.push({ role: 'artifact', content: '', artifact: art });
-    }
-    setMessages(restoredMsgs);
+    const known = Array.isArray(convArtifacts) ? convArtifacts : [];
+    setArtifacts(known);
+    setMessages(restoreTimeline(s.messages || [], known));
     setDiffs(s.diffs || []);
     if (s.mode) setMode(s.mode);
     if (s.model) {
@@ -269,22 +275,33 @@ export default function App() {
     setTimeout(() => setCopiedMsgIdx((cur) => (cur === idx ? null : cur)), 1500);
   };
 
-  const sendPrompt = async () => {
-    if (!prompt.trim() || running) return;
-    const userText = prompt.trim();
-    setPrompt('');
+  const sendPrompt = async (overrideText?: string, overrideSessionId?: string) => {
+    const rawText = overrideText ?? prompt;
+    if (!rawText.trim() || running) return;
+    const userText = rawText.trim();
+    if (!overrideText) setPrompt('');
     setMessages((prev) => [...prev, { role: 'user', content: userText }, { role: 'assistant', content: '' }]);
     setRunning(true);
+    setModeSuggestion(null);
     setStatusText(`Running in ${mode.toUpperCase()} mode...`);
+    let activeSid = overrideSessionId ?? sessionId;
+    let failed = false;
 
     try {
       const res = await fetch(`${API}/agent/run`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, prompt: userText, mode, model: selectedModel }),
+        body: JSON.stringify({
+          sessionId: activeSid,
+          prompt: userText,
+          mode,
+          model: selectedModel,
+          orchestrationStrategy,
+        }),
       });
 
-      const reader = res.body!.getReader();
+      if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error || `Server error ${res.status}`);
+      const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
 
@@ -299,56 +316,103 @@ export default function App() {
           if (!block.startsWith('data: ')) continue;
           const ev = JSON.parse(block.slice(6));
           if (ev.type === 'status' && ev.payload?.sessionId) {
+            activeSid = ev.payload.sessionId;
             setSessionId(ev.payload.sessionId);
             localStorage.setItem('nexora.activeSessionId', ev.payload.sessionId);
+          } else if (ev.type === 'status' && ev.payload?.phase === 'mode_suggestion') {
+            setModeSuggestion(ev.payload.message);
           } else if (ev.type === 'status' && ev.payload?.message) {
             setStatusText(ev.payload.message);
-          } else if (ev.type === 'token') {
-            setMessages((prev) => {
-              const copy = [...prev];
-              const last = copy[copy.length - 1];
-              if (last && last.role === 'assistant') {
-                copy[copy.length - 1] = { ...last, content: last.content + ev.payload.text };
-              }
-              return copy;
-            });
-          } else if (ev.type === 'tool_start') {
-            setMessages((prev) => [
-              ...prev,
-              { role: 'tool', toolName: ev.payload.name, content: `Running ${ev.payload.name}...` },
-            ]);
-          } else if (ev.type === 'tool_result') {
-            setMessages((prev) => [
-              ...prev,
-              {
-                role: 'tool',
-                toolName: ev.payload.name,
-                content: ev.payload.result.ok
-                  ? `✓ ${ev.payload.name}: ${String(ev.payload.result.output).slice(0, 400)}`
-                  : `✗ ${ev.payload.name}: ${ev.payload.result.error}`,
-              },
-              { role: 'assistant', content: '' },
-            ]);
           } else if (ev.type === 'diff') {
             setDiffs((prev) => [ev.payload, ...prev]);
           } else if (ev.type === 'artifact') {
-            const art = ev.payload as ArtifactItem;
-            setArtifacts((prev) => [art, ...prev]);
-            setMessages((prev) => [...prev, { role: 'artifact', content: '', artifact: art }]);
+            setArtifacts((prev) => [ev.payload as ArtifactItem, ...prev]);
+          } else if (ev.type === 'agent_update') {
+            const updated = ev.payload as AgentActivityItem;
+            setAgentsOpen(true);
+            setAgents((prev) => {
+              const idx = prev.findIndex((a) => a.id === updated.id);
+              if (idx === -1) return [...prev, updated];
+              const copy = [...prev];
+              copy[idx] = updated;
+              return copy;
+            });
           } else if (ev.type === 'approval_required') {
             setApproval(ev.payload);
+          } else if (ev.type === 'approval_resolved') {
+            setApproval(null);
           } else if (ev.type === 'error') {
-            setStatusText(`Error: ${ev.payload.message}`);
+            failed = true;
           }
+          setMessages((prev) => applyEvent(prev, ev));
         }
       }
       await refreshAll();
+      // After an error the stored conversation has no reply; reloading it would hide the message.
+      if (activeSid && !failed) await selectSession(activeSid);
     } catch (err) {
-      setStatusText(`Connection error: ${(err as Error).message}`);
+      setMessages((prev) => applyEvent(prev, { type: 'error', payload: { message: (err as Error).message } }));
     } finally {
       setRunning(false);
+      setApproval(null);
       setStatusText('Ready');
     }
+  };
+
+  const handleSaveEditedMessage = async (regenerate: boolean) => {
+    if (!editingMsg || !sessionId) return;
+    const { id, content } = editingMsg;
+    setEditingMsg(null);
+    await fetch(`${API}/sessions/${sessionId}/messages/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content, truncateAfter: regenerate }),
+    });
+    if (regenerate) {
+      // Remove edited message so sendPrompt appends it cleanly and runs inference
+      await fetch(`${API}/sessions/${sessionId}/messages/${id}?scope=from_here`, { method: 'DELETE' });
+      await selectSession(sessionId);
+      await sendPrompt(content, sessionId);
+    } else {
+      await selectSession(sessionId);
+    }
+  };
+
+  const handleRegenerateAssistant = async (idx: number) => {
+    if (!sessionId || running) return;
+    const question = messages.slice(0, idx).reverse().find((m) => m.role === 'user');
+    if (!question?.id) return;
+    const userPrompt = question.content;
+    // The question goes too, because sending it again stores it again.
+    await fetch(`${API}/sessions/${sessionId}/messages/${question.id}?scope=from_here`, {
+      method: 'DELETE',
+    });
+    await selectSession(sessionId);
+    await sendPrompt(userPrompt, sessionId);
+  };
+
+  const handleBranchFromMessage = async (msgId: string) => {
+    if (!sessionId) return;
+    const res = await fetch(`${API}/sessions/${sessionId}/branch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messageId: msgId }),
+    });
+    if (!res.ok) return;
+    const branched = await res.json();
+    await refreshAll();
+    await selectSession(branched.id);
+  };
+
+  const handleDeleteMessageConfirmed = async (scope: 'only' | 'pair' | 'from_here') => {
+    if (!deleteConfirm || !sessionId) return;
+    const msgId = deleteConfirm.id;
+    setDeleteConfirm(null);
+    await fetch(`${API}/sessions/${sessionId}/messages/${msgId}?scope=${scope}`, {
+      method: 'DELETE',
+    });
+    await refreshAll();
+    await selectSession(sessionId);
   };
 
   const resolveApproval = async (scope: 'allow_once' | 'allow_session' | 'allow_remember' | 'deny' | 'cancel_task') => {
@@ -369,8 +433,8 @@ export default function App() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId }),
     });
-    setRunning(false);
-    setStatusText('Cancelled');
+    // The run ends its stream itself once it has stopped and saved its state.
+    setStatusText('Stopping...');
   };
 
   const loadAuditAndCheckpoints = async () => {
@@ -425,37 +489,37 @@ export default function App() {
 
   return (
     <div className={dark ? 'dark' : ''}>
-      <div className="h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <div className="h-screen w-screen overflow-hidden flex flex-col bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
         {/* Top Bar */}
-        <header className="h-13 px-4 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-white dark:bg-slate-900">
-          <div className="flex items-center gap-2.5">
+        <header className="w-full min-w-0 shrink-0 px-3 py-2 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 bg-white dark:bg-slate-900">
+          <div className="flex items-center gap-2 min-w-0 flex-wrap">
             {!chatSidebarOpen && (
               <button
                 onClick={() => setChatSidebarOpen(true)}
-                className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="p-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
                 title="Open Conversation History (Cmd/Ctrl+B)"
               >
                 <PanelLeftOpen className="w-4 h-4" />
               </button>
             )}
-            <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold">
+            <div className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold shrink-0">
               N
             </div>
-            <div>
-              <div className="font-semibold text-sm tracking-wide">{appName}</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-xs">
+            <div className="min-w-0">
+              <div className="font-semibold text-sm tracking-wide truncate">{appName}</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
                 {workspaceRoot || 'No workspace'}
               </div>
             </div>
             <button
               onClick={openFolder}
-              className="ml-1 px-2.5 py-1 text-xs rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1"
+              className="ml-1 px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1 shrink-0"
             >
               <FolderOpen className="w-3.5 h-3.5" /> Open Project
             </button>
             <button
               onClick={() => setExplorerOpen((v) => !v)}
-              className={`px-2 py-1 text-xs rounded border transition flex items-center gap-1 ${
+              className={`px-2 py-1 text-xs rounded border transition flex items-center gap-1 shrink-0 ${
                 explorerOpen
                   ? 'border-indigo-500/40 bg-indigo-600/10 text-indigo-400'
                   : 'border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -469,7 +533,7 @@ export default function App() {
                 setArtifactsOpen((v) => !v);
                 refreshArtifacts();
               }}
-              className={`px-2 py-1 text-xs rounded border transition flex items-center gap-1 ${
+              className={`px-2 py-1 text-xs rounded border transition flex items-center gap-1 shrink-0 ${
                 artifactsOpen
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-500'
                   : 'border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -478,14 +542,25 @@ export default function App() {
             >
               <Archive className="w-3.5 h-3.5" /> Artifacts{artifacts.length > 0 ? ` (${artifacts.length})` : ''}
             </button>
+            <button
+              onClick={() => setAgentsOpen((v) => !v)}
+              className={`px-2 py-1 text-xs rounded border transition flex items-center gap-1 shrink-0 ${
+                agentsOpen
+                  ? 'border-indigo-500/40 bg-indigo-500/10 text-indigo-400'
+                  : 'border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title="Toggle Agent Activity Panel"
+            >
+              <Bot className="w-3.5 h-3.5" /> Agents{agents.length > 0 ? ` (${agents.length})` : ''}
+            </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 flex-wrap">
             {(['chat', 'ask', 'plan', 'agent', 'autonomous', 'review'] as OperatingMode[]).map((m) => (
               <button
                 key={m}
                 onClick={() => setMode(m)}
-                className={`px-2.5 py-1 rounded text-xs font-medium uppercase tracking-wider transition ${
+                className={`px-2 py-1 rounded text-[11px] font-medium uppercase tracking-wider transition ${
                   mode === m
                     ? 'bg-indigo-600 text-white'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
@@ -496,14 +571,24 @@ export default function App() {
             ))}
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex items-center gap-2 text-xs flex-wrap">
+            <select
+              value={orchestrationStrategy}
+              onChange={(e) => setOrchestrationStrategy(e.target.value as 'auto' | 'single' | 'multi')}
+              className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700"
+              title="Agent Orchestration Strategy"
+            >
+              <option value="auto">Auto Agents</option>
+              <option value="single">Single Agent</option>
+              <option value="multi">Multi-Agent</option>
+            </select>
             <select
               value={selectedModel}
               onChange={(e) => handleModelChange(e.target.value)}
-              className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700"
+              className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 max-w-[170px]"
             >
               <option value="auto">Auto (Intelligent Routing)</option>
-              {(hardware?.installedOllamaModels || ['qwen2.5-coder:7b']).map((m: string) => (
+              {(hardware?.installedOllamaModels || ['qwen2.5-coder:7b']).filter((m: string) => !/[:-]cloud$|embed/i.test(m)).map((m: string) => (
                 <option key={m} value={m}>
                   {m}
                 </option>
@@ -511,7 +596,7 @@ export default function App() {
             </select>
 
             <span
-              className={`flex items-center gap-1 px-2 py-1 rounded ${
+              className={`flex items-center gap-1 px-2 py-1 rounded shrink-0 ${
                 config?.offlineMode
                   ? 'bg-emerald-500/15 text-emerald-500'
                   : 'bg-amber-500/15 text-amber-500'
@@ -522,14 +607,14 @@ export default function App() {
             </span>
 
             {hardware && (
-              <span className="hidden xl:flex items-center gap-1 text-slate-500 dark:text-slate-400">
+              <span className="hidden 2xl:flex items-center gap-1 text-slate-500 dark:text-slate-400 shrink-0">
                 <Cpu className="w-3.5 h-3.5" /> {hardware.totalRamGB}GB · {hardware.gpu?.name}
               </span>
             )}
 
             <button
               onClick={() => setDark(!dark)}
-              className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800"
+              className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 shrink-0"
               title="Toggle theme"
             >
               {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
@@ -538,9 +623,9 @@ export default function App() {
         </header>
 
         {/* Body */}
-        <div className="flex-1 flex overflow-hidden">
+        <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden">
           {/* Left Nav Rail */}
-          <nav className="w-14 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col items-center py-3 gap-3">
+          <nav className="w-14 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col items-center py-3 gap-3">
             {[
               { id: 'workspace', icon: Bot, label: 'Workspace & Agent' },
               { id: 'models', icon: Cpu, label: 'Models Dashboard' },
@@ -618,7 +703,7 @@ export default function App() {
 
           {/* Main Content */}
           {tab === 'workspace' && (
-            <div className="flex-1 flex overflow-hidden">
+            <div className="flex-1 flex min-w-0 min-h-0 overflow-hidden">
               {/* Project Explorer (independently collapsible) */}
               {explorerOpen && (
                 <aside className="w-56 border-r border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 flex flex-col">
@@ -672,8 +757,14 @@ export default function App() {
                       </div>
                     ) : (
                       <div
-                        key={i}
-                        className={`group relative p-3 pr-10 rounded-lg text-sm whitespace-pre-wrap ${
+                        key={m.id || i}
+                        onContextMenu={(e) => {
+                          if (m.role === 'user' || m.role === 'assistant') {
+                            e.preventDefault();
+                            setMsgMenuIdx(msgMenuIdx === i ? null : i);
+                          }
+                        }}
+                        className={`group relative p-3 pr-16 rounded-lg text-sm whitespace-pre-wrap ${
                           m.role === 'user'
                             ? 'bg-indigo-600 text-white ml-12'
                             : m.role === 'tool'
@@ -682,27 +773,158 @@ export default function App() {
                         }`}
                       >
                         {m.content && (
-                          <button
-                            type="button"
-                            onClick={() => copyMessage(i, m.content)}
-                            className={`absolute top-2 right-2 p-1.5 rounded-md text-xs transition ${
-                              copiedMsgIdx === i
-                                ? 'opacity-100 bg-emerald-500/20 text-emerald-400'
-                                : m.role === 'user'
-                                  ? 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-white/15 hover:bg-white/25 text-white'
-                                  : 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300'
-                            }`}
-                            title={copiedMsgIdx === i ? 'Copied' : 'Copy message'}
-                            aria-label="Copy message"
-                          >
-                            {copiedMsgIdx === i ? (
-                              <Check className="w-3.5 h-3.5" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
+                          <div className="absolute top-2 right-2 flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => copyMessage(i, m.content)}
+                              className={`p-1.5 rounded-md text-xs transition ${
+                                copiedMsgIdx === i
+                                  ? 'opacity-100 bg-emerald-500/20 text-emerald-400'
+                                  : m.role === 'user'
+                                    ? 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-white/15 hover:bg-white/25 text-white'
+                                    : 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300'
+                              }`}
+                              title={copiedMsgIdx === i ? 'Copied' : 'Copy message'}
+                              aria-label="Copy message"
+                            >
+                              {copiedMsgIdx === i ? (
+                                <Check className="w-3.5 h-3.5" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                            {(m.role === 'user' || m.role === 'assistant') && m.id && (
+                              <button
+                                type="button"
+                                onClick={() => setMsgMenuIdx(msgMenuIdx === i ? null : i)}
+                                className={`p-1.5 rounded-md text-xs transition ${
+                                  m.role === 'user'
+                                    ? 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-white/15 hover:bg-white/25 text-white'
+                                    : 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300'
+                                }`}
+                                title="Message actions"
+                              >
+                                <MoreHorizontal className="w-3.5 h-3.5" />
+                              </button>
                             )}
-                          </button>
+                          </div>
                         )}
-                        {m.content}
+
+                        {msgMenuIdx === i && m.id && (
+                          <div
+                            onMouseLeave={() => setMsgMenuIdx(null)}
+                            className="absolute right-2 top-9 z-30 w-48 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 shadow-xl py-1 text-xs"
+                          >
+                            <button
+                              onClick={() => {
+                                copyMessage(i, m.content);
+                                setMsgMenuIdx(null);
+                              }}
+                              className="w-full px-3 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"
+                            >
+                              <Copy className="w-3.5 h-3.5" /> Copy message
+                            </button>
+                            {m.role === 'user' && (
+                              <button
+                                onClick={() => {
+                                  setEditingMsg({ id: m.id!, content: m.content });
+                                  setMsgMenuIdx(null);
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" /> Edit message
+                              </button>
+                            )}
+                            {m.role === 'assistant' && (
+                              <button
+                                onClick={() => {
+                                  setMsgMenuIdx(null);
+                                  handleRegenerateAssistant(i);
+                                }}
+                                className="w-full px-3 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5" /> Regenerate response
+                              </button>
+                            )}
+                            <button
+                              onClick={() => {
+                                setMsgMenuIdx(null);
+                                handleBranchFromMessage(m.id!);
+                              }}
+                              className="w-full px-3 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"
+                            >
+                              <GitFork className="w-3.5 h-3.5" /> Branch conversation
+                            </button>
+                            <button
+                              onClick={() => {
+                                setMsgMenuIdx(null);
+                                setDeleteConfirm({ id: m.id!, role: m.role, preview: m.content.slice(0, 100) });
+                              }}
+                              className="w-full px-3 py-1.5 text-left text-rose-500 hover:bg-rose-500/10 flex items-center gap-2"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" /> Delete message
+                            </button>
+                          </div>
+                        )}
+
+                        {editingMsg && m.id && editingMsg.id === m.id ? (
+                          <div className="space-y-2">
+                            <textarea
+                              rows={3}
+                              value={editingMsg.content}
+                              onChange={(e) => setEditingMsg({ ...editingMsg, content: e.target.value })}
+                              className="w-full p-2 rounded bg-slate-900/90 text-white border border-white/30 text-xs"
+                            />
+                            <div className="flex gap-2 text-xs">
+                              <button
+                                onClick={() => handleSaveEditedMessage(true)}
+                                className="px-2.5 py-1 rounded bg-emerald-600 text-white font-medium"
+                              >
+                                Save & Regenerate
+                              </button>
+                              <button
+                                onClick={() => handleSaveEditedMessage(false)}
+                                className="px-2.5 py-1 rounded bg-white/20 text-white"
+                              >
+                                Save Only
+                              </button>
+                              <button
+                                onClick={() => setEditingMsg(null)}
+                                className="px-2.5 py-1 rounded bg-black/20 text-white"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : m.role === 'tool' ? (
+                          <details className="cursor-pointer">
+                            <summary className="font-semibold select-none">
+                              {String(m.content || '').split('\n')[0]}
+                            </summary>
+                            {String(m.content || '').includes('\n') && (
+                              <pre className="mt-1.5 text-[11px] overflow-x-auto opacity-85">
+                                {String(m.content || '').split('\n').slice(1).join('\n')}
+                              </pre>
+                            )}
+                          </details>
+                        ) : m.role === 'assistant' ? (
+                          <>
+                            {m.isError ? (
+                              <span className="text-rose-500">{m.content}</span>
+                            ) : m.content ? (
+                              <MarkdownMessage content={m.content} />
+                            ) : (
+                              <span className="text-slate-400">{running ? 'Working...' : ''}</span>
+                            )}
+                            {m.taskStatus && STATUS_BADGE[m.taskStatus] && (
+                              <div className={`mt-2 inline-flex px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${STATUS_BADGE[m.taskStatus]!.className}`}>
+                                {STATUS_BADGE[m.taskStatus]!.label}
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          String(m.content || '')
+                        )}
                       </div>
                     ),
                   )}
@@ -711,6 +933,20 @@ export default function App() {
 
                 {/* Input bar */}
                 <div className="p-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+                  {modeSuggestion && (
+                    <div className="mb-2 px-3 py-2 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 text-xs flex items-center justify-between gap-2">
+                      <span>{modeSuggestion}</span>
+                      <button
+                        onClick={() => {
+                          setMode('agent');
+                          setModeSuggestion(null);
+                        }}
+                        className="px-2.5 py-1 rounded bg-amber-500 text-slate-950 font-semibold shrink-0 hover:bg-amber-400"
+                      >
+                        Switch to AGENT Mode
+                      </button>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1.5">
                     <span>{statusText}</span>
                     {running && (
@@ -737,7 +973,7 @@ export default function App() {
                       className="flex-1 px-3 py-2 text-sm rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                     <button
-                      onClick={sendPrompt}
+                      onClick={() => sendPrompt()}
                       disabled={running}
                       className="px-4 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white flex items-center gap-1.5 text-sm font-medium"
                     >
@@ -748,22 +984,22 @@ export default function App() {
               </section>
 
               {/* Right Panel: File Viewer & Diffs */}
-              <aside className="w-96 border-l border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 flex flex-col">
-                <div className="p-3 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <aside className="hidden lg:flex w-80 xl:w-96 shrink-0 min-w-0 border-l border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/50 flex-col overflow-hidden">
+                <div className="p-3 border-b border-slate-200 dark:border-slate-800 text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 shrink-0">
                   <GitBranch className="w-3.5 h-3.5" /> Diffs & Code Inspector
                 </div>
-                <div className="flex-1 overflow-y-auto p-3 space-y-3">
+                <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-3 min-w-0">
                   {diffs.length > 0 && (
-                    <div className="space-y-2">
+                    <div className="space-y-2 min-w-0">
                       <div className="text-xs font-semibold text-emerald-500">
                         Modified Files ({diffs.length})
                       </div>
                       {diffs.map((d, idx) => (
                         <div
                           key={idx}
-                          className="p-2 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs"
+                          className="p-2 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs min-w-0 overflow-hidden"
                         >
-                          <div className="font-mono font-semibold mb-1">
+                          <div className="font-mono font-semibold mb-1 truncate">
                             [{d.action.toUpperCase()}] {d.path}
                           </div>
                           <pre className="overflow-x-auto text-[11px] font-mono text-slate-600 dark:text-slate-300">
@@ -774,8 +1010,8 @@ export default function App() {
                     </div>
                   )}
                   {selectedFile && (
-                    <div>
-                      <div className="text-xs font-mono font-semibold mb-1">{selectedFile.path}</div>
+                    <div className="min-w-0 overflow-hidden">
+                      <div className="text-xs font-mono font-semibold mb-1 truncate">{selectedFile.path}</div>
                       <pre className="p-2 rounded bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-[11px] font-mono overflow-x-auto">
                         {selectedFile.content.slice(0, 8000)}
                       </pre>
@@ -795,6 +1031,23 @@ export default function App() {
                 onClose={() => setArtifactsOpen(false)}
                 artifacts={artifacts}
                 onRefresh={() => refreshArtifacts()}
+              />
+
+              {/* Dedicated Collapsible Multi-Agent Activity Panel */}
+              <AgentActivityPanel
+                open={agentsOpen}
+                onClose={() => setAgentsOpen(false)}
+                agents={agents}
+                onCancelAgent={async (id) => {
+                  await fetch(`${API}/agents/${id}/cancel`, { method: 'POST' });
+                }}
+                onSendInstruction={async (id, text) => {
+                  await fetch(`${API}/agents/${id}/message`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ content: text }),
+                  });
+                }}
               />
             </div>
           )}
@@ -1022,6 +1275,29 @@ export default function App() {
                   />
                 </label>
                 <label className="block">
+                  <span className="text-xs text-slate-500">Persistent Output Directory (Projects & Exports)</span>
+                  <div className="mt-1 flex gap-2">
+                    <input
+                      value={config.outputRootDir || ''}
+                      onChange={(e) => setConfig({ ...config, outputRootDir: e.target.value })}
+                      className="flex-1 px-3 py-2 rounded bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const picker = (window as any).nexoraDesktop?.selectFolder;
+                        if (picker) {
+                          const chosen = await picker();
+                          if (chosen) setConfig({ ...config, outputRootDir: chosen });
+                        }
+                      }}
+                      className="px-3 py-2 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs"
+                    >
+                      Browse
+                    </button>
+                  </div>
+                </label>
+                <label className="block">
                   <span className="text-xs text-slate-500">Permission Profile</span>
                   <select
                     value={config.permissionProfile}
@@ -1068,6 +1344,49 @@ export default function App() {
             </div>
           )}
         </div>
+
+        {/* Delete Message Confirmation Modal */}
+        {deleteConfirm && (
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+            <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4">
+              <div className="flex items-center gap-2 text-rose-500 font-bold text-sm">
+                <Trash2 className="w-4 h-4" /> Delete Message
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Choose how to delete this {deleteConfirm.role} message. Generated project files and artifacts will be preserved.
+              </p>
+              <div className="p-2 rounded bg-slate-100 dark:bg-slate-800 text-xs truncate">
+                {deleteConfirm.preview}
+              </div>
+              <div className="space-y-2 text-xs">
+                <button
+                  onClick={() => handleDeleteMessageConfirmed('only')}
+                  className="w-full px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-left font-medium"
+                >
+                  Delete only this message
+                </button>
+                <button
+                  onClick={() => handleDeleteMessageConfirmed('pair')}
+                  className="w-full px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-500 text-left font-medium"
+                >
+                  Delete this message & its associated response
+                </button>
+                <button
+                  onClick={() => handleDeleteMessageConfirmed('from_here')}
+                  className="w-full px-3 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-500 text-left font-medium"
+                >
+                  Delete this message & all subsequent messages
+                </button>
+                <button
+                  onClick={() => setDeleteConfirm(null)}
+                  className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-center"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Graphical Approval Modal */}
         {approval && (

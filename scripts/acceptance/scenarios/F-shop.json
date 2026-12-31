@@ -1,0 +1,8 @@
+{
+  "name": "F-shop",
+  "mode": "agent",
+  "model": "qwen2.5-coder:7b",
+  "turns": [
+    "Create an e-commerce clothing website in navy and white with a product catalogue, category filter, shopping cart and checkout, and give me the ZIP."
+  ]
+}

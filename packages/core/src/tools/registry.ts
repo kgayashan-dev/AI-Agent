@@ -135,7 +135,7 @@ export class ExecutionBroker {
     let cmdRequiresApproval = false;
     let cmdReason = '';
     if (def.name === 'run_command' && typeof call.arguments.command === 'string') {
-      const cmdCheck = inspectCommand(call.arguments.command, ctx.profile);
+      const cmdCheck = inspectCommand(call.arguments.command, ctx.profile, ctx.workspaceRoot);
       if (!cmdCheck.allowed) {
         await this.permissions.logAutoDecision(
           ctx.sessionId,
@@ -180,7 +180,10 @@ export class ExecutionBroker {
         Boolean(def.networkAccess),
       );
 
-    if (!autoAllowed && !this.permissions.isRemembered(def.name, desc.commandOrAction)) {
+    // A path outside the workspace is approved case by case: the label alone does not identify it.
+    const remembered = allInsideWorkspace && !anyProtected && this.permissions.isRemembered(def.name, desc.commandOrAction);
+    let userApproved = remembered;
+    if (!autoAllowed && !remembered) {
       const req: ApprovalRequest = {
         id: `apr_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
         timestamp: new Date().toISOString(),
@@ -213,6 +216,7 @@ export class ExecutionBroker {
           durationMs: Date.now() - start,
         };
       }
+      userApproved = true;
     } else {
       await this.permissions.logAutoDecision(
         ctx.sessionId,
@@ -231,15 +235,24 @@ export class ExecutionBroker {
         .catch(() => {});
     }
 
-    // 7. Execute tool with timeout
+    if (ctx.signal?.aborted) return { ok: false, output: '', error: 'Task cancelled.', durationMs: Date.now() - start };
+
+    // 7. Execute tool with timeout. The signal lets a handler stop work that is no longer wanted.
+    const stop = new AbortController();
+    const forward = () => stop.abort();
+    ctx.signal?.addEventListener('abort', forward, { once: true });
+    let timer: NodeJS.Timeout | undefined;
     try {
       const timeoutMs = def.timeoutMs ?? 60_000;
-      const execPromise = registered.handler(call.arguments, ctx);
+      const execPromise = registered.handler(call.arguments, { ...ctx, userApproved, signal: stop.signal });
       const outcome = await Promise.race([
         execPromise,
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error(`Tool "${def.name}" timed out after ${timeoutMs}ms`)), timeoutMs),
-        ),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new Error(`Tool "${def.name}" timed out after ${timeoutMs}ms`));
+            stop.abort();
+          }, timeoutMs);
+        }),
       ]);
 
       if (outcome.diffs) {
@@ -265,6 +278,9 @@ export class ExecutionBroker {
         error: redactSecrets((err as Error).message),
         durationMs: Date.now() - start,
       };
+    } finally {
+      clearTimeout(timer);
+      ctx.signal?.removeEventListener('abort', forward);
     }
   }
 }

@@ -17,6 +17,7 @@ import {
   Trash2,
   AlertTriangle,
 } from 'lucide-react';
+import { API } from '../api.js';
 
 export interface ArtifactItem {
   id: string;
@@ -30,7 +31,9 @@ export interface ArtifactItem {
   workspaceRoot: string;
   createdAt: string;
   version: number;
-  verificationStatus: 'verified' | 'corrupted' | 'failed' | 'missing';
+  verificationStatus: 'verified' | 'corrupted' | 'failed' | 'missing' | 'invalidated';
+  artifactState?: 'current' | 'previous' | 'pending' | 'verified' | 'failed' | 'invalidated';
+  taskExecutionId?: string;
   sha256?: string;
   fileCount?: number;
   entriesPreview?: string[];
@@ -38,7 +41,6 @@ export interface ArtifactItem {
   missing?: boolean;
 }
 
-const API = 'http://127.0.0.1:4242/api/v1';
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -66,7 +68,11 @@ export const ArtifactCard: React.FC<ArtifactCardProps> = ({ artifact, onRefresh,
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const isVerified = artifact.verificationStatus === 'verified' && !artifact.missing;
+  const invalidated = artifact.verificationStatus === 'invalidated' || artifact.artifactState === 'invalidated';
+  const isVerified =
+    artifact.verificationStatus === 'verified' &&
+    !invalidated &&
+    !artifact.missing;
 
   const handleDownload = () => {
     const a = document.createElement('a');
@@ -111,7 +117,6 @@ export const ArtifactCard: React.FC<ArtifactCardProps> = ({ artifact, onRefresh,
           sourceDir: artifact.sourceDir,
           outputFilename: artifact.filename,
           conversationId: artifact.conversationId,
-          description: artifact.description,
         }),
       });
       onRefresh();
@@ -136,6 +141,16 @@ export const ArtifactCard: React.FC<ArtifactCardProps> = ({ artifact, onRefresh,
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
                 v{artifact.version}
               </span>
+              {artifact.artifactState === 'current' && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-400 font-semibold">
+                  CURRENT
+                </span>
+              )}
+              {artifact.artifactState === 'previous' && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/15 text-slate-400">
+                  HISTORICAL
+                </span>
+              )}
             </div>
             <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-2">
               <span>{artifact.fileType}</span>
@@ -154,12 +169,14 @@ export const ArtifactCard: React.FC<ArtifactCardProps> = ({ artifact, onRefresh,
           }`}
         >
           {isVerified ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
-          {artifact.missing ? 'Missing' : artifact.verificationStatus}
+          {artifact.missing ? 'Missing' : isVerified ? 'File intact' : artifact.verificationStatus}
         </span>
       </div>
 
-      {artifact.description && (
-        <p className="text-xs text-slate-600 dark:text-slate-300">{artifact.description}</p>
+      {(invalidated || artifact.description) && (
+        <p className="text-xs text-slate-600 dark:text-slate-300">
+          {invalidated ? 'Withdrawn: this file from an earlier version is empty, incomplete or contains files that do not belong in it. It is still on your disk.' : artifact.description}
+        </p>
       )}
 
       {artifact.sha256 && (

@@ -1,0 +1,8 @@
+{
+  "name": "C-small-app",
+  "mode": "agent",
+  "model": "qwen2.5-coder:7b",
+  "turns": [
+    "Create a small to-do list web app with index.html, style.css and script.js. Users can add, complete and delete tasks."
+  ]
+}

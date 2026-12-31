@@ -1,6 +1,10 @@
+// CommonJS on purpose (.cts): a sandboxed preload script cannot be an ES module.
 import { contextBridge, ipcRenderer } from 'electron';
 
+const port = Number(process.argv.find((a) => a.startsWith('--nexora-port='))?.split('=')[1]) || 4242;
+
 contextBridge.exposeInMainWorld('nexoraDesktop', {
+  port,
   selectFolder: () => ipcRenderer.invoke('nexora:select-folder') as Promise<string | null>,
   saveArtifactAs: (sourcePath: string, defaultFilename: string) =>
     ipcRenderer.invoke('nexora:save-artifact-as', sourcePath, defaultFilename) as Promise<{

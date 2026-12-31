@@ -1,0 +1,8 @@
+{
+  "name": "E-missing-files",
+  "mode": "agent",
+  "model": "qwen2.5-coder:7b",
+  "turns": [
+    "Give me the ZIP of the project."
+  ]
+}
