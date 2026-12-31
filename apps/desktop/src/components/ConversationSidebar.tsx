@@ -1,19 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Archive,
-  ArchiveRestore,
-  Calendar,
-  Edit3,
-  FolderGit2,
-  MessageSquare,
-  MoreHorizontal,
-  PanelLeftClose,
-  Pin,
-  PinOff,
-  Plus,
-  Search,
-  Trash2,
+  Activity, Archive, ArchiveRestore, Cpu, FolderTree, ListFilter, Moon, MoreHorizontal, PanelLeft, Pencil, Pin, PinOff, Search, Settings, ShieldCheck, SquarePen, Sun, Trash2, WifiOff, Wifi,
 } from 'lucide-react';
+import { cx, IconButton, isEnter, isMac, Menu, openMenuOnContext, shortcut, useConfirm } from './ui.js';
 
 export interface SessionSummaryItem {
   id: string;
@@ -28,328 +17,207 @@ export interface SessionSummaryItem {
   messageCount: number;
 }
 
+export type Page = 'workspace' | 'models' | 'audit' | 'benchmarks' | 'settings';
+
+const PAGES = [
+  { id: 'models', icon: Cpu, label: 'Models' },
+  { id: 'audit', icon: ShieldCheck, label: 'Checkpoints and permissions' },
+  { id: 'benchmarks', icon: Activity, label: 'Benchmarks' },
+  { id: 'settings', icon: Settings, label: 'Settings' },
+] as const;
+
 interface ConversationSidebarProps {
-  open: boolean;
+  appName: string;
   width: number;
   onWidthChange: (w: number) => void;
   onClose: () => void;
+  page: Page;
+  onPage: (page: Page) => void;
   sessions: SessionSummaryItem[];
   activeSessionId: string;
+  runningSessionId?: string;
+  needsApproval: boolean;
   onSelectSession: (id: string) => void;
   onNewChat: () => void;
-  onRenameSession: (id: string, title: string) => void;
-  onPinSession: (id: string, pinned: boolean) => void;
-  onArchiveSession: (id: string, archived: boolean) => void;
+  onUpdateSession: (id: string, change: { title?: string; pinned?: boolean; archived?: boolean }) => void;
   onDeleteSession: (id: string) => void;
   showArchived: boolean;
   onToggleArchived: () => void;
+  offline?: boolean;
+  dark: boolean;
+  onToggleTheme: () => void;
 }
 
-function getDateBucket(iso: string): string {
-  const date = new Date(iso);
+function dateGroup(iso: string): string {
   const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const startOfYesterday = startOfToday - 86_400_000;
-  const sevenDaysAgo = startOfToday - 7 * 86_400_000;
-  const ts = date.getTime();
-  if (ts >= startOfToday) return 'Today';
-  if (ts >= startOfYesterday) return 'Yesterday';
-  if (ts >= sevenDaysAgo) return 'Previous 7 Days';
-  return 'Older';
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const at = new Date(iso).getTime();
+  if (at >= today) return 'Today';
+  if (at >= today - 86_400_000) return 'Yesterday';
+  return at >= today - 7 * 86_400_000 ? 'Previous 7 days' : 'Older';
 }
 
-export const ConversationSidebar: React.FC<ConversationSidebarProps> = ({
-  open,
-  width,
-  onWidthChange,
-  onClose,
-  sessions,
-  activeSessionId,
-  onSelectSession,
-  onNewChat,
-  onRenameSession,
-  onPinSession,
-  onArchiveSession,
-  onDeleteSession,
-  showArchived,
-  onToggleArchived,
-}) => {
+export function ConversationSidebar(p: ConversationSidebarProps) {
   const [search, setSearch] = useState('');
   const [groupBy, setGroupBy] = useState<'date' | 'project'>('date');
-  const [menuId, setMenuId] = useState<string | null>(null);
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameValue, setRenameValue] = useState('');
-  const resizingRef = useRef(false);
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return sessions.filter((s) => {
-      if (!showArchived && s.archived) return false;
-      if (!q) return true;
-      return (
-        s.title.toLowerCase().includes(q) ||
-        s.workspaceRoot.toLowerCase().includes(q)
-      );
-    });
-  }, [sessions, search, showArchived]);
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
+  const cancelRename = useRef(false);
+  const confirm = useConfirm();
 
   const groups = useMemo(() => {
-    const map = new Map<string, SessionSummaryItem[]>();
-    for (const s of filtered) {
-      let key: string;
-      if (s.pinned) {
-        key = 'Pinned';
-      } else if (groupBy === 'project') {
-        const parts = s.workspaceRoot.split(/[\\/]/).filter(Boolean);
-        key = parts[parts.length - 1] || s.workspaceRoot || 'Default';
-      } else {
-        key = getDateBucket(s.updatedAt);
-      }
-      if (!map.has(key)) map.set(key, []);
-      map.get(key)!.push(s);
+    const q = search.trim().toLowerCase();
+    const map = new Map<string, SessionSummaryItem[]>(p.sessions.some((s) => s.pinned) ? [['Pinned', []]] : []);
+    for (const s of p.sessions) {
+      if ((!p.showArchived && s.archived) || (q && !`${s.title} ${s.workspaceRoot}`.toLowerCase().includes(q))) continue;
+      const key = s.pinned ? 'Pinned' : groupBy === 'project' ? s.workspaceRoot.split(/[\\/]/).filter(Boolean).pop() || 'No folder' : dateGroup(s.updatedAt);
+      map.set(key, [...(map.get(key) ?? []), s]);
     }
-    return Array.from(map.entries());
-  }, [filtered, groupBy]);
+    return [...map].filter(([, items]) => items.length > 0);
+  }, [p.sessions, search, p.showArchived, groupBy]);
 
-  const startResize = (e: React.MouseEvent) => {
-    e.preventDefault();
-    resizingRef.current = true;
-    const startX = e.clientX;
-    const startW = width;
-
-    const onMove = (ev: MouseEvent) => {
-      if (!resizingRef.current) return;
-      const next = Math.min(420, Math.max(220, startW + (ev.clientX - startX)));
-      onWidthChange(next);
-    };
-    const onUp = () => {
-      resizingRef.current = false;
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    const from = e.clientX - p.width;
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    el.onpointermove = (ev) => p.onWidthChange(Math.min(420, Math.max(220, ev.clientX - from)));
+    el.onpointerup = () => (el.onpointermove = null);
   };
 
+  const finishRename = () => {
+    const title = renaming?.title.trim();
+    if (renaming && title && !cancelRename.current) p.onUpdateSession(renaming.id, { title });
+    cancelRename.current = false;
+    setRenaming(null);
+  };
+
+  const row = 'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-ui transition-colors hover:bg-hover';
   return (
-    <aside
-      style={{ width: open ? `${width}px` : '0px' }}
-      className={`relative shrink-0 border-r border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/90 flex flex-col overflow-hidden transition-[width] duration-200 ease-in-out ${
-        open ? 'opacity-100' : 'opacity-0 border-r-0 pointer-events-none'
-      }`}
-      aria-hidden={!open}
-    >
-      {/* Header */}
-      <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2">
-        <button
-          onClick={onNewChat}
-          className="flex-1 px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition"
-          title="New Chat (Cmd/Ctrl+N)"
-        >
-          <Plus className="w-4 h-4" /> New Chat
-        </button>
-        <button
-          onClick={onClose}
-          className="p-2 rounded-lg text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800"
-          title="Collapse Sidebar (Cmd/Ctrl+B)"
-        >
-          <PanelLeftClose className="w-4 h-4" />
-        </button>
+    <aside style={{ width: p.width }} className="relative flex shrink-0 flex-col border-r border-line bg-side" aria-label="Conversations">
+      <div className={cx('drag flex h-12 shrink-0 items-center gap-1 pr-2', isMac ? 'pl-20' : 'pl-3')}>
+        <span className="flex-1" />
+        <IconButton icon={PanelLeft} label={`Hide sidebar (${shortcut('B')})`} onClick={p.onClose} />
       </div>
 
-      {/* Search & Group Controls */}
-      <div className="p-2.5 space-y-2 border-b border-slate-200 dark:border-slate-800">
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search conversations..."
-            className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-          />
-        </div>
-        <div className="flex items-center justify-between text-[11px] text-slate-500">
-          <div className="flex gap-1">
-            <button
-              onClick={() => setGroupBy('date')}
-              className={`px-2 py-0.5 rounded flex items-center gap-1 ${
-                groupBy === 'date'
-                  ? 'bg-indigo-600/15 text-indigo-500 font-medium'
-                  : 'hover:bg-slate-200 dark:hover:bg-slate-800'
-              }`}
-            >
-              <Calendar className="w-3 h-3" /> Date
-            </button>
-            <button
-              onClick={() => setGroupBy('project')}
-              className={`px-2 py-0.5 rounded flex items-center gap-1 ${
-                groupBy === 'project'
-                  ? 'bg-indigo-600/15 text-indigo-500 font-medium'
-                  : 'hover:bg-slate-200 dark:hover:bg-slate-800'
-              }`}
-            >
-              <FolderGit2 className="w-3 h-3" /> Project
-            </button>
-          </div>
-          <button
-            onClick={onToggleArchived}
-            className={`px-2 py-0.5 rounded ${
-              showArchived ? 'bg-amber-500/15 text-amber-500' : 'hover:bg-slate-200 dark:hover:bg-slate-800'
-            }`}
+      <div className="flex items-center gap-2 px-4 pb-3">
+        <span className="flex h-6 w-6 items-center justify-center rounded-md bg-accent text-xs font-bold text-white" aria-hidden>N</span>
+        <span className="truncate text-ui font-semibold tracking-wide">{p.appName}</span>
+      </div>
+
+      <div className="space-y-0.5 px-2">
+        <button type="button" onClick={p.onNewChat} className={cx(row, 'font-medium')} title={`New conversation (${shortcut('N')})`}>
+          <SquarePen className="h-4 w-4 text-accent-ink" aria-hidden />
+          <span className="flex-1">New conversation</span>
+          <kbd className="font-sans text-xs text-faint">{shortcut('N')}</kbd>
+        </button>
+        <div className="flex items-center gap-1">
+          <label className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-2 top-2 h-4 w-4 text-faint" aria-hidden />
+            <input
+              id="session-search"
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search"
+              aria-label="Search conversations"
+              className="w-full rounded-lg bg-transparent py-1.5 pl-8 pr-2 text-ui placeholder:text-muted hover:bg-hover focus:bg-hover"
+            />
+          </label>
+          <Menu
+            label="Group and filter"
+            align="end"
+            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink"
+            items={[
+              { label: 'Group by date', checked: groupBy === 'date', onSelect: () => setGroupBy('date') },
+              { label: 'Group by folder', icon: undefined, checked: groupBy === 'project', onSelect: () => setGroupBy('project') },
+              'separator',
+              { label: p.showArchived ? 'Hide archived' : 'Show archived', icon: Archive, onSelect: p.onToggleArchived },
+            ]}
           >
-            {showArchived ? 'Hide Archived' : 'Archived'}
-          </button>
+            {groupBy === 'project' ? <FolderTree className="h-4 w-4" aria-hidden /> : <ListFilter className="h-4 w-4" aria-hidden />}
+          </Menu>
         </div>
       </div>
 
-      {/* Conversation List */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-3">
-        {groups.length === 0 && (
-          <div className="text-center text-xs text-slate-500 py-8">
-            No conversations yet. Click <strong>New Chat</strong> to start.
-          </div>
-        )}
-
-        {groups.map(([groupName, items]) => (
-          <div key={groupName} className="space-y-0.5">
-            <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              {groupName}
-            </div>
+      <nav className="mt-2 min-h-0 flex-1 space-y-3 overflow-y-auto px-2 pb-3" aria-label="Conversation list">
+        {groups.length === 0 && <p className="px-2 py-6 text-ui text-faint">{search ? 'Nothing found.' : 'Your conversations will appear here.'}</p>}
+        {groups.map(([name, items]) => (
+          <section key={name}>
+            <h2 className="px-2 pb-1 text-xs font-medium text-faint">{name}</h2>
             {items.map((s) => {
-              const active = s.id === activeSessionId;
+              const active = s.id === p.activeSessionId && p.page === 'workspace';
+              const running = s.id === p.runningSessionId;
               return (
-                <div
-                  key={s.id}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    setMenuId(menuId === s.id ? null : s.id);
-                  }}
-                  className={`group relative rounded-lg px-2.5 py-2 text-xs cursor-pointer transition flex items-center justify-between gap-1.5 ${
-                    active
-                      ? 'bg-indigo-600/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/30 font-medium'
-                      : 'hover:bg-slate-200/70 dark:hover:bg-slate-800/70 text-slate-700 dark:text-slate-300'
-                  }`}
-                  onClick={() => {
-                    if (renamingId !== s.id) {
-                      setMenuId(null);
-                      onSelectSession(s.id);
-                    }
-                  }}
-                >
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    {s.pinned ? (
-                      <Pin className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                    ) : (
-                      <MessageSquare className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    )}
-                    {renamingId === s.id ? (
-                      <input
-                        autoFocus
-                        value={renameValue}
-                        onChange={(e) => setRenameValue(e.target.value)}
-                        onClick={(e) => e.stopPropagation()}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            onRenameSession(s.id, renameValue);
-                            setRenamingId(null);
-                          } else if (e.key === 'Escape') {
-                            setRenamingId(null);
-                          }
-                        }}
-                        onBlur={() => {
-                          if (renameValue.trim()) onRenameSession(s.id, renameValue);
-                          setRenamingId(null);
-                        }}
-                        className="w-full px-1.5 py-0.5 rounded bg-white dark:bg-slate-950 border border-indigo-500 text-xs"
-                      />
-                    ) : (
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate">{s.title}</div>
-                        <div className="text-[10px] text-slate-400 flex items-center gap-1.5">
-                          {s.mode && <span className="uppercase">{s.mode}</span>}
-                          <span>· {s.messageCount} msgs</span>
-                          {s.archived && <span className="text-amber-500">· Archived</span>}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setMenuId(menuId === s.id ? null : s.id);
-                    }}
-                    className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-slate-300/60 dark:hover:bg-slate-700 transition"
-                    title="Conversation options"
-                  >
-                    <MoreHorizontal className="w-3.5 h-3.5" />
-                  </button>
-
-                  {menuId === s.id && (
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className="absolute right-2 top-9 z-30 w-36 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl py-1 text-xs"
-                    >
+                <div key={s.id} onContextMenu={openMenuOnContext} className={cx('group relative flex items-center rounded-lg transition-colors', active ? 'bg-hover' : 'hover:bg-hover/70')}>
+                  {renaming?.id === s.id ? (
+                    <input
+                      autoFocus
+                      value={renaming.title}
+                      aria-label="New name"
+                      onChange={(e) => setRenaming({ id: s.id, title: e.target.value })}
+                      onBlur={finishRename}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') cancelRename.current = true;
+                        if (isEnter(e) || e.key === 'Escape') e.currentTarget.blur();
+                      }}
+                      className="m-0.5 w-full rounded-md border border-accent bg-canvas px-2 py-1 text-ui"
+                    />
+                  ) : (
+                    <>
                       <button
-                        onClick={() => {
-                          setRenamingId(s.id);
-                          setRenameValue(s.title);
-                          setMenuId(null);
-                        }}
-                        className="w-full px-3 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"
+                        type="button"
+                        onClick={() => p.onSelectSession(s.id)}
+                        onDoubleClick={() => setRenaming({ id: s.id, title: s.title })}
+                        aria-current={active ? 'page' : undefined}
+                        title={s.title}
+                        className={cx('flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1.5 pl-2 pr-2 text-left group-focus-within:pr-8 group-hover:pr-8 text-ui', active ? 'text-ink' : 'text-muted group-hover:text-ink')}
                       >
-                        <Edit3 className="w-3.5 h-3.5" /> Rename
+                        {running && <span className={cx('live-dot h-2 w-2 shrink-0 rounded-full', p.needsApproval ? 'bg-warn' : 'bg-accent-ink')} role="img" aria-label={p.needsApproval ? 'Waiting for your approval' : 'Working'} />}
+                        <span className="truncate">{s.title || 'Untitled'}</span>
+                        {s.archived && <Archive className="h-3 w-3 shrink-0 text-faint" aria-label="Archived" />}
                       </button>
-                      <button
-                        onClick={() => {
-                          onPinSession(s.id, !s.pinned);
-                          setMenuId(null);
-                        }}
-                        className="w-full px-3 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"
-                      >
-                        {s.pinned ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
-                        {s.pinned ? 'Unpin' : 'Pin'}
-                      </button>
-                      <button
-                        onClick={() => {
-                          onArchiveSession(s.id, !s.archived);
-                          setMenuId(null);
-                        }}
-                        className="w-full px-3 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2"
-                      >
-                        {s.archived ? (
-                          <ArchiveRestore className="w-3.5 h-3.5" />
-                        ) : (
-                          <Archive className="w-3.5 h-3.5" />
-                        )}
-                        {s.archived ? 'Unarchive' : 'Archive'}
-                      </button>
-                      <button
-                        onClick={() => {
-                          onDeleteSession(s.id);
-                          setMenuId(null);
-                        }}
-                        className="w-full px-3 py-1.5 text-left text-rose-500 hover:bg-rose-500/10 flex items-center gap-2"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" /> Delete
-                      </button>
-                    </div>
+                      <span className="absolute right-1 opacity-0 focus-within:opacity-100 group-hover:opacity-100">
+                        <Menu
+                          label={`Options for ${s.title}`}
+                          align="end"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted hover:text-ink"
+                          items={[
+                            { label: 'Rename', icon: Pencil, onSelect: () => setRenaming({ id: s.id, title: s.title }) },
+                            { label: s.pinned ? 'Unpin' : 'Pin', icon: s.pinned ? PinOff : Pin, onSelect: () => p.onUpdateSession(s.id, { pinned: !s.pinned }) },
+                            { label: s.archived ? 'Unarchive' : 'Archive', icon: s.archived ? ArchiveRestore : Archive, onSelect: () => p.onUpdateSession(s.id, { archived: !s.archived }) },
+                            ...(running ? [] : ['separator' as const, {
+                              label: 'Delete', icon: Trash2, danger: true,
+                              onSelect: async () => {
+                                if (await confirm({ title: 'Delete this conversation?', body: `“${s.title}” will be removed for good. Project files on your disk stay where they are.`, action: 'Delete' })) p.onDeleteSession(s.id);
+                              },
+                            }]),
+                          ]}
+                        >
+                          <MoreHorizontal className="h-4 w-4" aria-hidden />
+                        </Menu>
+                      </span>
+                    </>
                   )}
                 </div>
               );
             })}
-          </div>
+          </section>
         ))}
+      </nav>
+
+      <div className="flex shrink-0 items-center gap-0.5 border-t border-line px-2 py-2">
+        {PAGES.map((page) => (
+          <IconButton key={page.id} icon={page.icon} label={page.label} active={p.page === page.id} onClick={() => p.onPage(page.id)} />
+        ))}
+        <IconButton icon={p.dark ? Sun : Moon} label={p.dark ? 'Light theme' : 'Dark theme'} onClick={p.onToggleTheme} />
+        {p.offline !== undefined && (
+          <span className={cx('badge ml-auto', p.offline ? 'text-ok' : 'text-warn')} title={p.offline ? 'Models run on this computer only' : 'Network access is allowed in Settings'}>
+            {p.offline ? <WifiOff className="h-3 w-3" aria-hidden /> : <Wifi className="h-3 w-3" aria-hidden />}
+            {p.offline ? 'Offline' : 'Online'}
+          </span>
+        )}
       </div>
 
-      {/* Resize Handle */}
-      {open && (
-        <div
-          onMouseDown={startResize}
-          className="absolute top-0 right-0 w-1 h-full cursor-col-resize hover:bg-indigo-500/60 transition"
-          title="Drag to resize sidebar"
-        />
-      )}
+      <div onPointerDown={startResize} className="absolute inset-y-0 -right-1 w-2 cursor-col-resize hover:bg-accent/40" aria-hidden />
     </aside>
   );
-};
+}

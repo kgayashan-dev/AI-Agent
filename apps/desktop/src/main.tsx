@@ -19,9 +19,9 @@ class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="h-screen bg-slate-950 text-slate-100 p-8 flex flex-col items-center justify-center gap-4">
-          <h1 className="text-xl font-bold text-rose-400">NEXORA UI Recovery</h1>
-          <pre className="max-w-2xl w-full p-4 rounded-lg bg-slate-900 border border-slate-700 text-xs overflow-auto">
+        <div className="flex h-screen flex-col items-center justify-center gap-4 p-8">
+          <h1 className="text-lg font-semibold">The window ran into a problem</h1>
+          <pre className="max-h-80 w-full max-w-2xl overflow-auto rounded-xl border border-line bg-side p-4 text-xs">
             {this.state.error?.message}
             {'\n\n'}
             {this.state.error?.stack}
@@ -31,9 +31,9 @@ class ErrorBoundary extends React.Component<
               localStorage.removeItem('nexora.activeSessionId');
               window.location.reload();
             }}
-            className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium"
+            className="btn-primary"
           >
-            Reset Active Session & Reload
+            Reload with a new conversation
           </button>
         </div>
       );
@@ -41,6 +41,9 @@ class ErrorBoundary extends React.Component<
     return this.props.children;
   }
 }
+
+// Before the first paint, so a light window does not start dark.
+document.documentElement.classList.toggle('dark', localStorage.getItem('nexora.theme') !== 'light');
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

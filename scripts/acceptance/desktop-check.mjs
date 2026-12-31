@@ -17,7 +17,7 @@ await fs.mkdir(outDir, { recursive: true });
 
 // Attached over the debugging port: Playwright's own Electron launcher hangs with an ESM main process.
 const debugPort = Number(port) + 1000;
-const child = spawn(createRequire(path.join(appDir, 'package.json'))('electron'), [appDir, `--user-data-dir=${path.join(process.env.NEXORA_DATA_DIR, 'electron')}`, `--remote-debugging-port=${debugPort}`], {
+const child = spawn(createRequire(path.join(appDir, 'package.json'))('electron'), [appDir, `--user-data-dir=${path.join(process.env.NEXORA_DATA_DIR, 'electron')}`, `--remote-debugging-port=${debugPort}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'], {
   cwd: appDir, env: { ...process.env, NEXORA_PORT: port }, stdio: 'ignore',
 });
 const connect = async () => {
@@ -46,14 +46,14 @@ try {
   await page.screenshot({ path: path.join(outDir, 'desktop-open.png') });
   const say = opt('say');
   if (say) {
-    await page.locator('textarea').last().fill(say);
-    await page.getByRole('button', { name: 'Send' }).click();
+    await page.locator('#composer').fill(say);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
     await page.waitForTimeout(500);
-    await page.getByText('Emergency Stop').waitFor({ state: 'detached', timeout: 15 * 60_000 });
+    await page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'detached', timeout: 15 * 60_000 });
     await page.waitForTimeout(800);
     await page.screenshot({ path: path.join(outDir, 'desktop-reply.png') });
   }
-  console.log(JSON.stringify({ bridge, problems, chat: (await page.locator('section').first().innerText()).slice(-1500) }, null, 2));
+  console.log(JSON.stringify({ bridge, problems, chat: (await page.getByRole('region', { name: 'Conversation', exact: true }).innerText()).slice(-1500) }, null, 2));
 } finally {
   await browser?.close().catch(() => {});
   child.kill();

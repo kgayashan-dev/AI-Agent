@@ -131,7 +131,8 @@ The good and bad example shops in `core.test.ts` guard the browser test itself: 
 
 ## 5. Technical debt
 
-- `App.tsx` is still one component of about 1,500 lines. Only the timeline logic was moved out, because that is where the bug was.
+- The desktop window has automated tests for its timeline and diff logic only. Clicking through the window is done with `desktop-check.mjs`, by hand.
+- After a refused file change the website pipeline tries again, so the same question can come up to three times. "Deny and stop the task" ends it at once.
 - Specification parsing is mostly English, with basic Sinhala support. Other languages get model-written questions but weaker extraction.
 - `requirements.ts` reports on websites in detail, on other software only at file level.
 - Browser checks measure function, readability and overflow. They do not judge whether a design looks good.

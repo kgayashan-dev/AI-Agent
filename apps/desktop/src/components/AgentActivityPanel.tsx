@@ -1,15 +1,6 @@
 import React, { useState } from 'react';
-import {
-  Bot,
-  CheckCircle2,
-  Clock,
-  Cpu,
-  MessageSquare,
-  PanelRightClose,
-  Send,
-  Square,
-  XCircle,
-} from 'lucide-react';
+import { CheckCircle2, Clock, Send, Square, XCircle } from 'lucide-react';
+import { cx, IconButton, isEnter } from './ui.js';
 
 export interface AgentActivityItem {
   id: string;
@@ -29,156 +20,63 @@ export interface AgentActivityItem {
 }
 
 interface AgentActivityPanelProps {
-  open: boolean;
-  onClose: () => void;
   agents: AgentActivityItem[];
   onCancelAgent: (id: string) => void;
   onSendInstruction: (id: string, text: string) => void;
 }
 
-export const AgentActivityPanel: React.FC<AgentActivityPanelProps> = ({
-  open,
-  onClose,
-  agents,
-  onCancelAgent,
-  onSendInstruction,
-}) => {
-  const [inspectId, setInspectId] = useState<string | null>(null);
-  const [instruction, setInstruction] = useState('');
+const STATE = {
+  queued: { label: 'Waiting', tone: 'bg-hover text-muted', icon: Clock },
+  waiting: { label: 'Waiting', tone: 'bg-hover text-muted', icon: Clock },
+  running: { label: 'Working', tone: 'bg-accent/20 text-accent-ink', icon: Clock },
+  completed: { label: 'Finished', tone: 'bg-ok/15 text-ok', icon: CheckCircle2 },
+  failed: { label: 'Failed', tone: 'bg-bad/15 text-bad', icon: XCircle },
+  cancelled: { label: 'Stopped', tone: 'bg-hover text-muted', icon: XCircle },
+};
 
-  const completed = agents.filter((a) => a.status === 'completed').length;
-
+function Agent({ agent: a, onCancelAgent, onSendInstruction }: { agent: AgentActivityItem } & Omit<AgentActivityPanelProps, 'agents'>) {
+  const [text, setText] = useState('');
+  const active = ['queued', 'running', 'waiting'].includes(a.status);
+  const state = STATE[a.status];
+  const tokens = a.tokenUsage.promptTokens + a.tokenUsage.completionTokens;
+  const send = () => {
+    if (!text.trim()) return;
+    onSendInstruction(a.id, text.trim());
+    setText('');
+  };
   return (
-    <aside
-      style={{ width: open ? '340px' : '0px' }}
-      className={`shrink-0 border-l border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 flex flex-col overflow-hidden transition-[width] duration-200 ease-in-out ${
-        open ? 'opacity-100' : 'opacity-0 border-l-0 pointer-events-none'
-      }`}
-      aria-hidden={!open}
-    >
-      <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-          <Bot className="w-4 h-4 text-indigo-500" />
-          Agents ({completed}/{agents.length})
-        </div>
-        <button
-          onClick={onClose}
-          className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500"
-          title="Close Agent Activity Panel"
-        >
-          <PanelRightClose className="w-4 h-4" />
-        </button>
+    <li className="card space-y-2 p-3 text-ui">
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate font-semibold">{a.name}</span>
+        <span className={cx('badge', state.tone)}><state.icon className="h-3 w-3" aria-hidden /> {state.label}</span>
+        {active && <IconButton icon={Square} label={`Stop ${a.name}`} onClick={() => onCancelAgent(a.id)} />}
       </div>
-
-      <div className="flex-1 overflow-y-auto p-3 space-y-3">
-        {agents.length === 0 && (
-          <div className="text-center text-xs text-slate-500 py-8">
-            No specialist sub-agents active. Switch to <strong>Multi-Agent</strong> or <strong>Auto</strong> mode on complex projects.
+      <p className="text-muted">{a.objective}</p>
+      <p className="text-xs text-faint">
+        {[a.role, a.model, `${tokens} tokens`, a.durationMs !== undefined && `${(a.durationMs / 1000).toFixed(1)}s`, a.dependencies.length > 0 && `after ${a.dependencies.join(', ')}`].filter(Boolean).join(' · ')}
+      </p>
+      {a.ownedPaths.length > 0 && <p className="break-words font-mono text-xs text-faint">May change: {a.ownedPaths.join(', ')}</p>}
+      {a.filesModified.length > 0 && <p className="break-words font-mono text-xs text-ok">Changed: {a.filesModified.join(', ')}</p>}
+      {a.error && <p className="text-bad">{a.error}</p>}
+      <details>
+        <summary className="cursor-pointer list-none text-xs text-muted hover:text-ink">Messages</summary>
+        <div className="mt-2 max-h-52 space-y-1.5 overflow-y-auto text-xs">
+          {(a.conversationMessages ?? []).map((m, i) => (
+            <p key={i} className="whitespace-pre-wrap break-words rounded-lg bg-side p-2"><span className="font-semibold">{m.role}: </span>{m.content.slice(0, 600)}</p>
+          ))}
+        </div>
+        {active && (
+          <div className="mt-2 flex items-center gap-1">
+            <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => isEnter(e) && send()} placeholder="Tell this agent something" aria-label={`Message to ${a.name}`} className="field py-1.5" />
+            <IconButton icon={Send} label="Send to agent" onClick={send} />
           </div>
         )}
-
-        {agents.map((a) => {
-          const isRunning = a.status === 'running' || a.status === 'queued' || a.status === 'waiting';
-          return (
-            <div
-              key={a.id}
-              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3 space-y-2 text-xs"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="font-semibold">{a.name}</div>
-                  <div className="text-[10px] uppercase text-indigo-400 font-semibold">
-                    {a.role} · {a.ownedPaths.join(', ')}
-                  </div>
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase flex items-center gap-1 ${
-                    a.status === 'completed'
-                      ? 'bg-emerald-500/15 text-emerald-500'
-                      : a.status === 'failed' || a.status === 'cancelled'
-                        ? 'bg-rose-500/15 text-rose-500'
-                        : 'bg-amber-500/15 text-amber-500'
-                  }`}
-                >
-                  {a.status === 'completed' && <CheckCircle2 className="w-3 h-3" />}
-                  {(a.status === 'failed' || a.status === 'cancelled') && <XCircle className="w-3 h-3" />}
-                  {isRunning && <Clock className="w-3 h-3 animate-pulse" />}
-                  {a.status}
-                </span>
-              </div>
-
-              <div className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2">
-                {a.objective}
-              </div>
-
-              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-400">
-                <span className="flex items-center gap-1">
-                  <Cpu className="w-3 h-3" /> {a.model}
-                </span>
-                <span>Tokens: {a.tokenUsage.promptTokens + a.tokenUsage.completionTokens}</span>
-                {a.durationMs !== undefined && <span>{(a.durationMs / 1000).toFixed(1)}s</span>}
-                {a.dependencies.length > 0 && <span>Deps: {a.dependencies.join(', ')}</span>}
-              </div>
-
-              {a.filesModified.length > 0 && (
-                <div className="text-[11px] font-mono text-emerald-500 truncate">
-                  Files: {a.filesModified.join(', ')}
-                </div>
-              )}
-
-              {a.error && <div className="text-[11px] text-rose-500">{a.error}</div>}
-
-              <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  onClick={() => setInspectId(inspectId === a.id ? null : a.id)}
-                  className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center gap-1"
-                >
-                  <MessageSquare className="w-3 h-3" /> {inspectId === a.id ? 'Hide' : 'Inspect'}
-                </button>
-                {isRunning && (
-                  <button
-                    onClick={() => onCancelAgent(a.id)}
-                    className="px-2 py-1 rounded bg-rose-500/15 text-rose-500 hover:bg-rose-500/25 flex items-center gap-1"
-                  >
-                    <Square className="w-3 h-3" /> Cancel
-                  </button>
-                )}
-              </div>
-
-              {inspectId === a.id && (
-                <div className="pt-2 space-y-2 border-t border-slate-100 dark:border-slate-800">
-                  <div className="max-h-40 overflow-y-auto space-y-1 text-[11px]">
-                    {(a.conversationMessages || []).map((m, mi) => (
-                      <div key={mi} className="p-1.5 rounded bg-slate-100 dark:bg-slate-800">
-                        <span className="font-semibold uppercase text-[10px]">{m.role}: </span>
-                        {m.content.slice(0, 260)}
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex gap-1">
-                    <input
-                      value={instruction}
-                      onChange={(e) => setInstruction(e.target.value)}
-                      placeholder="Send instruction to agent..."
-                      className="flex-1 px-2 py-1 rounded bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-[11px]"
-                    />
-                    <button
-                      onClick={() => {
-                        if (!instruction.trim()) return;
-                        onSendInstruction(a.id, instruction);
-                        setInstruction('');
-                      }}
-                      className="px-2 py-1 rounded bg-indigo-600 text-white"
-                    >
-                      <Send className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </aside>
+      </details>
+    </li>
   );
-};
+}
+
+export function AgentActivityPanel({ agents, ...actions }: AgentActivityPanelProps) {
+  if (agents.length === 0) return <p className="p-4 text-ui text-faint">When a task is split between several agents, each one appears here. Choose “Several agents” below the text field to do that.</p>;
+  return <ul className="space-y-3 p-3">{agents.map((a) => <Agent key={a.id} agent={a} {...actions} />)}</ul>;
+}
