@@ -1,167 +1,74 @@
-import React, { useMemo, useState } from 'react';
-import { Archive, PanelRightClose, Search, X } from 'lucide-react';
-import { API } from '../api.js';
-import { ArtifactCard, ArtifactItem } from './ArtifactCard.js';
+import React, { useEffect, useMemo, useState } from 'react';
+import { call } from '../api.js';
+import { ArtifactCard, type ArtifactItem, formatBytes } from './ArtifactCard.js';
+import { Dialog } from './ui.js';
 
 interface ArtifactsPanelProps {
-  open: boolean;
-  onClose: () => void;
   artifacts: ArtifactItem[];
   onRefresh: () => void;
+  onPreview: (artifact: ArtifactItem) => void;
 }
 
+const TYPES = { all: 'All types', zip: 'ZIP archives', code: 'Source code', web: 'Web pages', data: 'JSON and CSV', sql: 'SQL scripts', document: 'Documents' };
+const ORDER = {
+  newest: { label: 'Newest', compare: (a: ArtifactItem, b: ArtifactItem) => b.createdAt.localeCompare(a.createdAt) },
+  oldest: { label: 'Oldest', compare: (a: ArtifactItem, b: ArtifactItem) => a.createdAt.localeCompare(b.createdAt) },
+  name: { label: 'Name', compare: (a: ArtifactItem, b: ArtifactItem) => a.filename.localeCompare(b.filename) },
+  size: { label: 'Size', compare: (a: ArtifactItem, b: ArtifactItem) => b.fileSize - a.fileSize },
+};
 
-export const ArtifactsPanel: React.FC<ArtifactsPanelProps> = ({
-  open,
-  onClose,
-  artifacts,
-  onRefresh,
-}) => {
+export function ArtifactsPanel({ artifacts, onRefresh, onPreview }: ArtifactsPanelProps) {
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('all');
-  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'name' | 'size'>('newest');
-  const [previewData, setPreviewData] = useState<{
-    artifact: ArtifactItem;
-    type: 'zip' | 'text';
-    entries?: Array<{ name: string; size: number }>;
-    content?: string;
-  } | null>(null);
-
-  const filtered = useMemo(() => {
+  const [type, setType] = useState('all');
+  const [order, setOrder] = useState<keyof typeof ORDER>('newest');
+  const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return artifacts
-      .filter((a) => (category === 'all' ? true : a.category === category))
-      .filter((a) =>
-        q
-          ? a.filename.toLowerCase().includes(q) ||
-            (a.description || '').toLowerCase().includes(q)
-          : true,
-      )
-      .sort((a, b) => {
-        if (sortBy === 'oldest') return a.createdAt.localeCompare(b.createdAt);
-        if (sortBy === 'name') return a.filename.localeCompare(b.filename);
-        if (sortBy === 'size') return b.fileSize - a.fileSize;
-        return b.createdAt.localeCompare(a.createdAt);
-      });
-  }, [artifacts, search, category, sortBy]);
+      .filter((a) => (type === 'all' || a.category === type) && (!q || `${a.filename} ${a.description ?? ''}`.toLowerCase().includes(q)))
+      .sort(ORDER[order].compare);
+  }, [artifacts, search, type, order]);
 
-  const openPreview = async (artifact: ArtifactItem) => {
-    const res = await fetch(`${API}/artifacts/${artifact.id}/preview`);
-    if (!res.ok) return;
-    const data = await res.json();
-    setPreviewData({ artifact, ...data });
-  };
-
+  if (artifacts.length === 0) return <p className="p-4 text-ui text-faint">Finished downloads of this conversation appear here.</p>;
   return (
-    <>
-      <aside
-        style={{ width: open ? '340px' : '0px' }}
-        className={`shrink-0 border-l border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 flex flex-col overflow-hidden transition-[width] duration-200 ease-in-out ${
-          open ? 'opacity-100' : 'opacity-0 border-l-0 pointer-events-none'
-        }`}
-        aria-hidden={!open}
-      >
-        <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-            <Archive className="w-4 h-4 text-amber-500" /> Artifacts ({filtered.length})
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500"
-            title="Close Artifacts Panel"
-          >
-            <PanelRightClose className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="p-2.5 space-y-2 border-b border-slate-200 dark:border-slate-800 text-xs">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search artifacts..."
-              className="w-full pl-8 pr-2 py-1.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
-            />
-          </div>
-          <div className="flex gap-1.5">
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="flex-1 px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
-            >
-              <option value="all">All Types</option>
-              <option value="zip">ZIP Archives</option>
-              <option value="code">Source Code</option>
-              <option value="web">Web / HTML</option>
-              <option value="data">JSON / CSV</option>
-              <option value="sql">SQL Scripts</option>
-              <option value="document">Documents</option>
-            </select>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-              className="px-2 py-1 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
-            >
-              <option value="newest">Newest</option>
-              <option value="oldest">Oldest</option>
-              <option value="name">Name</option>
-              <option value="size">Size</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-3 space-y-3">
-          {filtered.length === 0 && (
-            <div className="text-center text-xs text-slate-500 py-8">
-              No artifacts for this conversation yet. Ask Nexora to build and export a project as a ZIP.
-            </div>
-          )}
-          {filtered.map((art) => (
-            <ArtifactCard
-              key={art.id}
-              artifact={art}
-              onRefresh={onRefresh}
-              onPreview={openPreview}
-            />
-          ))}
-        </div>
-      </aside>
-
-      {previewData && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="w-full max-w-2xl max-h-[80vh] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl flex flex-col">
-            <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <div className="font-semibold text-sm">
-                Preview: {previewData.artifact.filename}
-              </div>
-              <button
-                onClick={() => setPreviewData(null)}
-                className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-4 text-xs font-mono">
-              {previewData.type === 'zip' ? (
-                <div className="space-y-1">
-                  <div className="text-slate-500 mb-2">
-                    Archive Contents ({previewData.entries?.length || 0} files):
-                  </div>
-                  {(previewData.entries || []).map((e) => (
-                    <div key={e.name} className="flex justify-between py-0.5 border-b border-slate-100 dark:border-slate-800">
-                      <span>{e.name}</span>
-                      <span className="text-slate-400">{e.size} B</span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <pre className="whitespace-pre-wrap">{previewData.content}</pre>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+    <div className="space-y-3 p-3">
+      <div className="flex flex-wrap gap-2">
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" aria-label="Search artifacts" className="field min-w-32 flex-1 py-1.5" />
+        <select value={type} onChange={(e) => setType(e.target.value)} aria-label="Type" className="field w-auto py-1.5">
+          {Object.entries(TYPES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+        <select value={order} onChange={(e) => setOrder(e.target.value as keyof typeof ORDER)} aria-label="Order" className="field w-auto py-1.5">
+          {Object.entries(ORDER).map(([id, o]) => <option key={id} value={id}>{o.label}</option>)}
+        </select>
+      </div>
+      {shown.length === 0 && <p className="text-ui text-faint">Nothing found.</p>}
+      {shown.map((a) => <ArtifactCard key={a.id} artifact={a} onRefresh={onRefresh} onPreview={onPreview} />)}
+    </div>
   );
-};
+}
+
+export function PreviewDialog({ artifact, onClose }: { artifact: ArtifactItem; onClose: () => void }) {
+  const [data, setData] = useState<{ type?: 'zip' | 'text'; entries?: Array<{ name: string; size: number }>; content?: string; error?: string }>({});
+  useEffect(() => {
+    call(`/artifacts/${artifact.id}/preview`).then(setData, (err: Error) => setData({ error: err.message }));
+  }, [artifact.id]);
+  return (
+    <Dialog title={artifact.filename} onClose={onClose} wide>
+      {(close) => (
+        <>
+          <div className="min-h-0 overflow-auto rounded-lg border border-line bg-side p-3 font-mono text-xs">
+            {data.error && <p className="text-bad">{data.error}</p>}
+            {data.type === 'text' && <pre className="whitespace-pre-wrap">{data.content}</pre>}
+            {data.type === 'zip' && (
+              <ul className="divide-y divide-line">
+                {data.entries?.map((e) => (
+                  <li key={e.name} className="flex justify-between gap-4 py-1"><span className="min-w-0 break-all">{e.name}</span><span className="shrink-0 text-faint">{formatBytes(e.size)}</span></li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="flex justify-end"><button type="button" autoFocus onClick={close} className="btn">Close</button></div>
+        </>
+      )}
+    </Dialog>
+  );
+}

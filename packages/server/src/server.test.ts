@@ -74,6 +74,31 @@ describe('server access', () => {
     assert.equal(typeof cfg.maxAgentSteps, 'number');
   });
 
+  it('lists the files of the conversation\'s own project and nothing outside it', async () => {
+    const headers = { origin: 'null', 'x-nexora-token': TOKEN };
+    const project = path.join(root, 'ws', 'Projects', 'demo');
+    await fs.mkdir(path.join(project, 'assets'), { recursive: true });
+    await fs.mkdir(path.join(project, '.nexora-exports'));
+    await fs.writeFile(path.join(project, 'index.html'), '<h1>Demo</h1>');
+    await fs.writeFile(path.join(project, 'assets', 'photo.png'), Buffer.from([137, 80, 0, 1]));
+    await fs.writeFile(path.join(root, 'outside.txt'), 'private');
+    const session = JSON.parse((await request('POST', '/api/v1/sessions', headers, { title: 'Demo' })).body);
+    const file = path.join(root, 'data', 'sessions', `${session.id}.json`);
+    await fs.writeFile(file, JSON.stringify({ ...JSON.parse(await fs.readFile(file, 'utf-8')), activeProjectRoot: project }));
+    const get = async (what: string, target: string) => {
+      const r = await request('GET', `/api/v1/workspace/${what}?sessionId=${session.id}&path=${encodeURIComponent(target)}`, headers);
+      return { status: r.status, body: JSON.parse(r.body) };
+    };
+    assert.deepEqual((await get('tree', '')).body.items, [{ name: 'assets', isDir: true }, { name: 'index.html', isDir: false }]);
+    assert.deepEqual((await get('tree', 'assets')).body.items, [{ name: 'photo.png', isDir: false }]);
+    assert.equal((await get('file', 'index.html')).body.content, '<h1>Demo</h1>');
+    assert.equal((await get('file', 'assets/photo.png')).status, 415);
+    assert.equal((await get('file', 'missing.html')).status, 404);
+    assert.equal((await get('tree', '../..')).status, 403);
+    assert.equal((await get('file', '../../../outside.txt')).status, 403);
+    assert.equal((await get('file', path.join(root, 'outside.txt'))).status, 403);
+  });
+
   it('refuses to pull models that run remotely', async () => {
     assert.equal((await request('POST', '/api/v1/models/pull', {}, { model: 'glm-5.3-flash:cloud' })).status, 400);
   });

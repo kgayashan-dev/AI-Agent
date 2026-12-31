@@ -7,7 +7,7 @@
 - `packages/core`: Hardware & environment analyzer, unified model provider (`Ollama`, `llama.cpp`, `MLX`, `LM Studio`, `vLLM`), model catalog & resumable downloader, security sandbox & secret redactor, permission manager & audit log, repository indexer & hybrid search, persistent memory & checkpoints, execution broker & built-in tools, MCP client, Playwright browser controller, and evaluation suite.
 - `packages/server`: Local HTTP + SSE server bound strictly to `127.0.0.1:4242` for Desktop UI and IDE extensions. `src/access.ts` decides who may call it (Host check, per-launch token for browser requests).
 - `packages/cli`: `nexora` CLI (`doctor`, `setup`, `models`, `chat`, `agent`, `plan`, `review`, `eval`).
-- `apps/desktop`: Electron + React + Vite + Tailwind CSS desktop application.
+- `apps/desktop`: Electron + React + Vite + Tailwind CSS desktop application. `src/App.tsx` holds the state, `src/components` the parts, `src/chatTimeline.ts` and `src/diff.ts` the tested logic. Use the colour names from `src/index.css`, never fixed colours, so both themes work.
 - `integrations/vscode`: VS Code extension bridging to `127.0.0.1:4242`.
 
 ## Execution Pipeline (`packages/core/src`)

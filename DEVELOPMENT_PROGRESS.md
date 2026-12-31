@@ -12,7 +12,7 @@ Details and root causes: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md). Rec
 | ZIP from verified files, refusal when files are missing (E) | Yes | Yes | Yes | Single-file download shown, not clicked |
 | Old artifacts not shown under new messages | Yes | Yes | Yes | Yes |
 | Restart restores conversation, project and artifacts | Yes | Yes | Yes | Reopened old conversations |
-| Scope and approvals (H) | Yes | Yes | Refusals only | Approval dialog not tested |
+| Scope and approvals (H) | Yes | Yes | Refusals only | Deny, and deny and stop, with a stand-in model |
 | Command confinement | macOS only | Yes | No | No |
 | Non-website software tasks | Yes | Yes, file level | No finished live run | No |
 | Multi-agent mode | Yes, starts only on request | Scheduling only | Not since the recovery | No |
@@ -20,16 +20,26 @@ Details and root causes: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md). Rec
 | VS Code extension | Yes | Stand-in server only | No | Not run in VS Code |
 | Model comparison (P4), repository engineering (P5) | Not started | - | - | - |
 
-Automated tests on the final code: **88 of 88 pass** (core 80, server 5, desktop 3), after a full `npm run build`. The desktop check typed one request into the real Electron window, on a copy of the user's data, and it finished with a tested file and no console errors.
+Automated tests on the final code: **92 of 92 pass** (core 80, server 6, desktop 6), after a full `npm run build`. The desktop check typed one request into the real Electron window, on a copy of the user's data, and it finished with a tested file and no console errors.
 
 Live runs were made once per scenario with `qwen2.5-coder:7b`. They are not a success rate.
+
+## Desktop window (31 December 2026)
+
+- One sidebar with search, conversations, and the pages for models, checkpoints, benchmarks and settings. One header line. The conversation is in the middle.
+- The steps of a task are shown live and fold into one line when it ends. Status and duration are below the reply.
+- Mode, model and number of agents are chosen in the text box. Approvals appear above it.
+- Changes, files, artifacts and agents share one side panel that is closed at first. Files are those of the conversation's own project, including subfolders.
+- A running task keeps its own view, so another conversation can be read meanwhile. Unsent text is kept per conversation.
+- Colours are defined once, in `apps/desktop/src/index.css`, for the dark and the light theme.
+- Shortcuts: Cmd/Ctrl+N new conversation, +B sidebar, +E files, +K search, Esc stops the task.
 
 ## Roadmap
 
 1. **Site design.** Sites work but look plain. `qwen2.5-coder:7b` writes weak stylesheets, and no check judges appearance. Next step: let every site start from NEXORA's own stylesheet and let the model only adapt it. Then compare other models that fit in 16 GB (`qwen3.5:9b` is already installed) with the scenarios in `scripts/acceptance`.
 2. **Existing repositories.** Give the tool loop the same evidence standard as websites: detect the project's own test command, run it before and after a change, and report the difference.
 3. **Multi-agent mode.** It works only on request, and its results are not behaviour-tested. Keep it off by default until they are.
-4. **`App.tsx`.** Split it once more behaviour is covered by desktop tests.
+4. **Desktop tests.** `App.tsx` is split into components now, but only the timeline and diff logic has automated tests. Add tests for the window itself.
 5. **VS Code extension.** Test it inside VS Code. So far it has only been run against a stand-in server and a stubbed `vscode` module.
 6. **Confinement on Linux and Windows**, then installers (`.dmg`, `.exe`, `.AppImage`).
 

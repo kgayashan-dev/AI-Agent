@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Check, Copy } from 'lucide-react';
+import { IconButton } from './ui.js';
 
 function renderInline(text: string): React.ReactNode[] {
   // Strip any leftover <nexora_action> tags or fake /path/to/ download links
@@ -6,7 +8,7 @@ function renderInline(text: string): React.ReactNode[] {
     .replace(/<nexora_action>[\s\S]*?<\/nexora_action>/gi, '')
     .replace(/\[([^\]]+)\]\(\/path\/to\/[^)]+\)/gi, '$1');
 
-  const parts = cleaned.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  const parts = cleaned.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g);
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return <strong key={idx} className="font-semibold">{part.slice(2, -2)}</strong>;
@@ -15,14 +17,34 @@ function renderInline(text: string): React.ReactNode[] {
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 font-mono text-[12px]"
+          className="rounded-md bg-hover px-1.5 py-0.5 font-mono text-[12.5px] [overflow-wrap:anywhere]"
         >
           {part.slice(1, -1)}
         </code>
       );
     }
+    const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/);
+    if (link) return <a key={idx} href={link[2]} title={link[2]} target="_blank" rel="noreferrer" className="text-accent-ink underline underline-offset-2">{link[1]}</a>;
     return <React.Fragment key={idx}>{part}</React.Fragment>;
   });
+}
+
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    await navigator.clipboard.writeText(code);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+  return (
+    <div className="overflow-hidden rounded-xl border border-line bg-side">
+      <div className="flex h-8 items-center justify-between pl-3 pr-1 text-xs text-faint">
+        {lang || 'text'}
+        <IconButton icon={copied ? Check : Copy} label={copied ? 'Copied' : 'Copy code'} onClick={copy} />
+      </div>
+      <pre className="overflow-x-auto px-3 pb-3 font-mono text-[12.5px] leading-5">{code}</pre>
+    </div>
+  );
 }
 
 export const MarkdownMessage: React.FC<{ content: string }> = ({ content }) => {
@@ -33,25 +55,13 @@ export const MarkdownMessage: React.FC<{ content: string }> = ({ content }) => {
   const segments = sanitized.split(/(```[a-zA-Z0-9_-]*\n[\s\S]*?```)/g);
 
   return (
-    <div className="space-y-2 text-sm leading-relaxed break-words">
+    <div className="space-y-2 break-words text-chat">
       {segments.map((seg, sIdx) => {
         if (seg.startsWith('```') && seg.endsWith('```')) {
           const firstNl = seg.indexOf('\n');
           const lang = firstNl > 3 ? seg.slice(3, firstNl).trim() : '';
           const code = firstNl > -1 ? seg.slice(firstNl + 1, -3) : seg.slice(3, -3);
-          return (
-            <div
-              key={sIdx}
-              className="rounded-lg overflow-hidden border border-slate-300 dark:border-slate-700 bg-slate-950 text-slate-100"
-            >
-              {lang && (
-                <div className="px-3 py-1 text-[10px] uppercase tracking-wider bg-slate-900 text-slate-400 border-b border-slate-800">
-                  {lang}
-                </div>
-              )}
-              <pre className="p-3 overflow-x-auto text-xs font-mono">{code}</pre>
-            </div>
-          );
+          return <CodeBlock key={sIdx} lang={lang} code={code.replace(/\n$/, '')} />;
         }
 
         const lines = seg.split('\n');
@@ -72,11 +82,11 @@ export const MarkdownMessage: React.FC<{ content: string }> = ({ content }) => {
             }
             elements.push(
               <div key={`tbl_${sIdx}_${i}`} className="overflow-x-auto">
-                <table className="w-full text-xs border-collapse border border-slate-300 dark:border-slate-700">
+                <table className="w-full border-collapse text-ui">
                   <thead>
-                    <tr className="bg-slate-100 dark:bg-slate-800">
+                    <tr className="bg-side">
                       {headerCells.map((h, hi) => (
-                        <th key={hi} className="border border-slate-300 dark:border-slate-700 px-2 py-1 text-left font-semibold">
+                        <th key={hi} className="border border-line px-2.5 py-1.5 text-left font-semibold">
                           {renderInline(h)}
                         </th>
                       ))}
@@ -86,7 +96,7 @@ export const MarkdownMessage: React.FC<{ content: string }> = ({ content }) => {
                     {rows.map((row, ri) => (
                       <tr key={ri}>
                         {row.map((cell, ci) => (
-                          <td key={ci} className="border border-slate-300 dark:border-slate-700 px-2 py-1">
+                          <td key={ci} className="border border-line px-2.5 py-1.5">
                             {renderInline(cell)}
                           </td>
                         ))}
@@ -100,24 +110,24 @@ export const MarkdownMessage: React.FC<{ content: string }> = ({ content }) => {
           }
 
           if (line.startsWith('### ')) {
-            elements.push(<h3 key={`h3_${sIdx}_${i}`} className="text-sm font-bold pt-1">{renderInline(line.slice(4))}</h3>);
+            elements.push(<h3 key={`h3_${sIdx}_${i}`} className="pt-1 text-[14px] font-semibold">{renderInline(line.slice(4))}</h3>);
           } else if (line.startsWith('## ')) {
-            elements.push(<h2 key={`h2_${sIdx}_${i}`} className="text-base font-bold pt-1">{renderInline(line.slice(3))}</h2>);
+            elements.push(<h2 key={`h2_${sIdx}_${i}`} className="pt-2 text-[15px] font-semibold">{renderInline(line.slice(3))}</h2>);
           } else if (line.startsWith('# ')) {
-            elements.push(<h1 key={`h1_${sIdx}_${i}`} className="text-lg font-bold pt-1">{renderInline(line.slice(2))}</h1>);
+            elements.push(<h1 key={`h1_${sIdx}_${i}`} className="pt-2 text-[17px] font-semibold">{renderInline(line.slice(2))}</h1>);
           } else if (/^\s*[-*]\s+/.test(line)) {
             elements.push(
               <div key={`li_${sIdx}_${i}`} className="flex gap-2 pl-2">
-                <span className="text-indigo-400">•</span>
-                <span>{renderInline(line.replace(/^\s*[-*]\s+/, ''))}</span>
+                <span className="text-muted">•</span>
+                <span className="min-w-0">{renderInline(line.replace(/^\s*[-*]\s+/, ''))}</span>
               </div>,
             );
           } else if (/^\s*\d+\.\s+/.test(line)) {
             const numMatch = line.match(/^\s*(\d+\.)\s+(.*)$/);
             elements.push(
               <div key={`ol_${sIdx}_${i}`} className="flex gap-2 pl-2">
-                <span className="font-semibold text-indigo-400">{numMatch?.[1]}</span>
-                <span>{renderInline(numMatch?.[2] || '')}</span>
+                <span className="tabular-nums text-muted">{numMatch?.[1]}</span>
+                <span className="min-w-0">{renderInline(numMatch?.[2] || '')}</span>
               </div>,
             );
           } else if (line.trim() === '') {

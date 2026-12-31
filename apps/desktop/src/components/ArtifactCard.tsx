@@ -1,23 +1,7 @@
 import React, { useState } from 'react';
-import {
-  Archive,
-  CheckCircle2,
-  Copy,
-  Database,
-  Download,
-  Eye,
-  FileCode2,
-  FileText,
-  FolderOpen,
-  Globe,
-  HardDriveDownload,
-  Image as ImageIcon,
-  RefreshCw,
-  Table,
-  Trash2,
-  AlertTriangle,
-} from 'lucide-react';
-import { API } from '../api.js';
+import { AlertTriangle, Archive, CheckCircle2, Copy, Database, Download, Eye, FileCode2, FileText, FolderOpen, Globe, HardDriveDownload, Image, MoreHorizontal, RefreshCw, Table, Trash2, type LucideIcon } from 'lucide-react';
+import { API, call } from '../api.js';
+import { cx, desktop, isMac, Menu, useConfirm } from './ui.js';
 
 export interface ArtifactItem {
   id: string;
@@ -41,22 +25,14 @@ export interface ArtifactItem {
   missing?: boolean;
 }
 
-
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function CategoryIcon({ category }: { category: string }) {
-  if (category === 'zip') return <Archive className="w-5 h-5 text-amber-500 shrink-0" />;
-  if (category === 'web') return <Globe className="w-5 h-5 text-sky-500 shrink-0" />;
-  if (category === 'image') return <ImageIcon className="w-5 h-5 text-pink-500 shrink-0" />;
-  if (category === 'spreadsheet') return <Table className="w-5 h-5 text-emerald-500 shrink-0" />;
-  if (category === 'sql') return <Database className="w-5 h-5 text-purple-500 shrink-0" />;
-  if (category === 'document') return <FileText className="w-5 h-5 text-slate-400 shrink-0" />;
-  return <FileCode2 className="w-5 h-5 text-indigo-500 shrink-0" />;
-}
+const ICONS: Record<string, LucideIcon> = { zip: Archive, web: Globe, image: Image, spreadsheet: Table, sql: Database, document: FileText };
+export const revealLabel = isMac ? 'Show in Finder' : 'Show in folder';
 
 interface ArtifactCardProps {
   artifact: ArtifactItem;
@@ -64,188 +40,91 @@ interface ArtifactCardProps {
   onPreview: (artifact: ArtifactItem) => void;
 }
 
-export const ArtifactCard: React.FC<ArtifactCardProps> = ({ artifact, onRefresh, onPreview }) => {
-  const [copied, setCopied] = useState(false);
+export function ArtifactCard({ artifact: a, onRefresh, onPreview }: ArtifactCardProps) {
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const confirm = useConfirm();
+  const withdrawn = a.verificationStatus === 'invalidated' || a.artifactState === 'invalidated';
+  const intact = a.verificationStatus === 'verified' && !withdrawn && !a.missing;
+  const Icon = ICONS[a.category] ?? FileCode2;
 
-  const invalidated = artifact.verificationStatus === 'invalidated' || artifact.artifactState === 'invalidated';
-  const isVerified =
-    artifact.verificationStatus === 'verified' &&
-    !invalidated &&
-    !artifact.missing;
-
-  const handleDownload = () => {
-    const a = document.createElement('a');
-    a.href = `${API}/artifacts/${artifact.id}/download`;
-    a.download = artifact.filename;
-    a.click();
-  };
-
-  const handleSaveAs = async () => {
-    const saveApi = (window as any).nexoraDesktop?.saveArtifactAs;
-    if (saveApi) {
-      await saveApi(artifact.filePath, artifact.filename);
-    } else {
-      handleDownload();
-    }
-  };
-
-  const handleReveal = async () => {
-    const revealApi = (window as any).nexoraDesktop?.revealInFinder;
-    if (revealApi) await revealApi(artifact.filePath);
-  };
-
-  const handleOpenProject = async () => {
-    const openApi = (window as any).nexoraDesktop?.openPath;
-    if (openApi) await openApi(artifact.sourceDir || artifact.workspaceRoot);
-  };
-
-  const handleCopyPath = async () => {
-    await navigator.clipboard.writeText(artifact.filePath);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
-
-  const handleRegenerate = async () => {
-    if (!artifact.sourceDir) return;
+  const act = async (work: () => Promise<unknown>) => {
     setBusy(true);
+    setNote('');
     try {
-      await fetch(`${API}/artifacts/zip`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sourceDir: artifact.sourceDir,
-          outputFilename: artifact.filename,
-          conversationId: artifact.conversationId,
-        }),
-      });
-      onRefresh();
+      await work();
+    } catch (err) {
+      setNote((err as Error).message);
     } finally {
       setBusy(false);
     }
   };
-
-  const handleDelete = async () => {
-    await fetch(`${API}/artifacts/${artifact.id}`, { method: 'DELETE' });
+  const download = () => {
+    const link = document.createElement('a');
+    link.href = `${API}/artifacts/${a.id}/download`;
+    link.download = a.filename;
+    link.click();
+  };
+  const saveAs = () =>
+    act(async () => {
+      if (!desktop) return download();
+      const result = await desktop.saveArtifactAs(a.filePath, a.filename);
+      if (result.error) throw new Error(result.error);
+    });
+  const remove = async () => {
+    if (!(await confirm({ title: `Remove ${a.filename}?`, body: 'It disappears from this list. The file itself stays on your disk.', action: 'Remove' }))) return;
+    await act(() => call(`/artifacts/${a.id}`, 'DELETE'));
     onRefresh();
   };
+  const createAgain = () =>
+    act(async () => {
+      await call('/artifacts/zip', 'POST', { sourceDir: a.sourceDir, outputFilename: a.filename, conversationId: a.conversationId });
+      onRefresh();
+    });
 
+  const facts = [a.fileType, formatBytes(a.fileSize), a.fileCount !== undefined && `${a.fileCount} ${a.fileCount === 1 ? 'file' : 'files'}`, new Date(a.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })];
+  const text = withdrawn
+    ? 'Withdrawn: this file from an earlier version is empty, incomplete or contains files that do not belong in it. It is still on your disk.'
+    : a.description;
   return (
-    <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3.5 shadow-sm space-y-2.5">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <CategoryIcon category={artifact.category} />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-xs truncate">{artifact.filename}</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
-                v{artifact.version}
-              </span>
-              {artifact.artifactState === 'current' && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-400 font-semibold">
-                  CURRENT
-                </span>
-              )}
-              {artifact.artifactState === 'previous' && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-500/15 text-slate-400">
-                  HISTORICAL
-                </span>
-              )}
-            </div>
-            <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-2">
-              <span>{artifact.fileType}</span>
-              <span>· {formatBytes(artifact.fileSize)}</span>
-              {artifact.fileCount !== undefined && <span>· {artifact.fileCount} files</span>}
-              <span>· {new Date(artifact.createdAt).toLocaleString()}</span>
-            </div>
+    <article className="card space-y-3 p-3.5" aria-label={a.filename}>
+      <div className="flex items-start gap-3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-hover text-accent-ink"><Icon className="h-[18px] w-[18px]" aria-hidden /></span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="min-w-0 break-words text-ui font-semibold [overflow-wrap:anywhere]">{a.filename}</span>
+            <span className="text-xs text-faint">v{a.version}</span>
+            {a.artifactState === 'previous' && <span className="badge bg-hover text-muted">Older version</span>}
+            <span className={cx('badge', intact ? 'bg-ok/15 text-ok' : 'bg-bad/15 text-bad')} title={a.sha256 && `SHA-256: ${a.sha256}`}>
+              {intact ? <CheckCircle2 className="h-3 w-3" aria-hidden /> : <AlertTriangle className="h-3 w-3" aria-hidden />}
+              {a.missing ? 'Missing' : intact ? 'File intact' : withdrawn ? 'Withdrawn' : a.verificationStatus}
+            </span>
           </div>
+          <p className="text-xs text-faint">{facts.filter(Boolean).join(' · ')}</p>
         </div>
-
-        <span
-          className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
-            isVerified
-              ? 'bg-emerald-500/15 text-emerald-500'
-              : 'bg-rose-500/15 text-rose-500'
-          }`}
-        >
-          {isVerified ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
-          {artifact.missing ? 'Missing' : isVerified ? 'File intact' : artifact.verificationStatus}
-        </span>
       </div>
-
-      {(invalidated || artifact.description) && (
-        <p className="text-xs text-slate-600 dark:text-slate-300">
-          {invalidated ? 'Withdrawn: this file from an earlier version is empty, incomplete or contains files that do not belong in it. It is still on your disk.' : artifact.description}
-        </p>
-      )}
-
-      {artifact.sha256 && (
-        <div className="text-[10px] font-mono text-slate-400 truncate">
-          SHA-256: {artifact.sha256}
-        </div>
-      )}
-
-      <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800 text-[11px]">
-        <button
-          disabled={!isVerified}
-          onClick={handleDownload}
-          className="px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white flex items-center gap-1"
+      {text && <p className="text-ui text-muted">{text}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" disabled={!intact} onClick={download} className="btn-primary"><Download className="h-3.5 w-3.5" aria-hidden /> Download</button>
+        <button type="button" disabled={!intact || busy} onClick={saveAs} className="btn"><HardDriveDownload className="h-3.5 w-3.5" aria-hidden /> Save as…</button>
+        <button type="button" disabled={!intact} onClick={() => onPreview(a)} className="btn"><Eye className="h-3.5 w-3.5" aria-hidden /> Contents</button>
+        <Menu
+          label={`More for ${a.filename}`}
+          align="end"
+          className="btn ml-auto px-2"
+          items={[
+            ...(desktop && !a.missing ? [{ label: revealLabel, icon: FolderOpen, onSelect: () => void desktop!.revealInFinder(a.filePath) }] : []),
+            ...(desktop && a.sourceDir ? [{ label: 'Open project folder', icon: FolderOpen, onSelect: () => void desktop!.openPath(a.sourceDir!) }] : []),
+            { label: 'Copy path', icon: Copy, onSelect: () => void navigator.clipboard.writeText(a.filePath) },
+            ...(a.category === 'zip' && a.sourceDir ? [{ label: 'Create again', icon: RefreshCw, onSelect: () => void createAgain() }] : []),
+            'separator',
+            { label: 'Remove from list', icon: Trash2, danger: true, onSelect: () => void remove() },
+          ]}
         >
-          <Download className="w-3 h-3" /> Download
-        </button>
-        <button
-          disabled={!isVerified}
-          onClick={handleSaveAs}
-          className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 flex items-center gap-1"
-        >
-          <HardDriveDownload className="w-3 h-3" /> Save As
-        </button>
-        <button
-          disabled={!isVerified}
-          onClick={() => onPreview(artifact)}
-          className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 flex items-center gap-1"
-        >
-          <Eye className="w-3 h-3" /> Preview
-        </button>
-        <button
-          disabled={!isVerified}
-          onClick={handleReveal}
-          className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 flex items-center gap-1"
-          title="Reveal in Finder / Explorer"
-        >
-          <FolderOpen className="w-3 h-3" /> Reveal
-        </button>
-        {artifact.sourceDir && (
-          <button
-            onClick={handleOpenProject}
-            className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center gap-1"
-          >
-            Open Source
-          </button>
-        )}
-        <button
-          onClick={handleCopyPath}
-          className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center gap-1"
-        >
-          <Copy className="w-3 h-3" /> {copied ? 'Copied' : 'Copy Path'}
-        </button>
-        {artifact.category === 'zip' && artifact.sourceDir && (
-          <button
-            disabled={busy}
-            onClick={handleRegenerate}
-            className="px-2 py-1 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center gap-1"
-          >
-            <RefreshCw className={`w-3 h-3 ${busy ? 'animate-spin' : ''}`} /> Regenerate
-          </button>
-        )}
-        <button
-          onClick={handleDelete}
-          className="px-2 py-1 rounded text-rose-500 hover:bg-rose-500/10 flex items-center gap-1 ml-auto"
-          title="Delete artifact"
-        >
-          <Trash2 className="w-3 h-3" />
-        </button>
+          <MoreHorizontal className="h-4 w-4" aria-hidden />
+        </Menu>
       </div>
-    </div>
+      {note && <p role="alert" className="text-xs text-bad">{note}</p>}
+    </article>
   );
-};
+}

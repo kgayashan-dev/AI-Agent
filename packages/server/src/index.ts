@@ -198,21 +198,36 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
         return sendJson(res, 200, { workspaceRoot, ...stats });
       }
 
+      // A conversation with its own project shows that project; otherwise the opened folder.
+      const browseRoot = async (): Promise<string> => {
+        const id = url.searchParams.get('sessionId');
+        const root = id ? (await memory.getSession(id))?.activeProjectRoot : undefined;
+        return root && (await fs.stat(root).then((s) => s.isDirectory(), () => false)) ? root : workspaceRoot;
+      };
+
       if (req.method === 'GET' && pathname === '/api/v1/workspace/tree') {
-        const entries = await fs.readdir(workspaceRoot, { withFileTypes: true });
+        const root = await browseRoot();
+        const check = await validatePath(url.searchParams.get('path') || '.', root);
+        if (!check.allowed) return sendJson(res, 403, { error: check.reason });
+        const entries = await fs.readdir(check.resolvedPath, { withFileTypes: true }).catch(() => null);
+        if (!entries) return sendJson(res, 404, { error: 'This folder does not exist.' });
         const items = entries
-          .filter((e) => e.name !== '.git' && e.name !== 'node_modules')
+          .filter((e) => !['.git', 'node_modules', '.nexora-exports', '.DS_Store'].includes(e.name))
           .map((e) => ({ name: e.name, isDir: e.isDirectory() }))
           .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
-        return sendJson(res, 200, { workspaceRoot, items });
+        return sendJson(res, 200, { workspaceRoot: root, items });
       }
 
       if (req.method === 'GET' && pathname === '/api/v1/workspace/file') {
         const rel = url.searchParams.get('path') || '';
-        const check = await validatePath(rel, workspaceRoot);
+        const check = await validatePath(rel, await browseRoot());
         if (!check.allowed) return sendJson(res, 403, { error: check.reason });
-        const content = await fs.readFile(check.resolvedPath, 'utf-8');
-        return sendJson(res, 200, { path: rel, content });
+        const stat = await fs.stat(check.resolvedPath).catch(() => null);
+        if (!stat?.isFile()) return sendJson(res, 404, { error: 'This file does not exist.' });
+        if (stat.size > 1024 * 1024) return sendJson(res, 413, { error: 'This file is too large to show here.', fullPath: check.resolvedPath });
+        const body = await fs.readFile(check.resolvedPath);
+        if (body.includes(0)) return sendJson(res, 415, { error: 'This is not a text file.', fullPath: check.resolvedPath });
+        return sendJson(res, 200, { path: rel, content: body.toString('utf-8'), fullPath: check.resolvedPath });
       }
 
       if (req.method === 'GET' && pathname === '/api/v1/sessions') {
