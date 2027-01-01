@@ -84,23 +84,39 @@ export async function validateImageFile(filePath: string): Promise<{
   }
 }
 
-/** Dark, second and light tone for generated artwork, taken from the project's own palette. */
-function artworkColours(palette: string[] = []): [string, string, string] {
-  const valid = palette.filter((c) => /^#[0-9a-f]{6}$/i.test(c));
-  if (valid.length === 0) return ['#1f3a5f', '#3d6a94', '#e8eef4'];
-  const light = (hex: string) => {
-    const n = parseInt(hex.slice(1), 16);
-    return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-  };
-  const sorted = [...valid].sort((a, b) => light(a) - light(b));
-  const base = sorted[0];
-  const last = sorted[sorted.length - 1];
-  const mix = (hex: string) => {
-    const n = parseInt(hex.slice(1), 16);
-    const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v + (255 - v) * 0.22).toString(16).padStart(2, '0'));
-    return `#${c.join('')}`;
-  };
-  return [base, sorted.length > 2 ? sorted[1] : mix(base), light(last) > 0.6 ? last : '#ffffff'];
+const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const brightness = (hex: string) => { const [r, g, b] = channels(hex); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; };
+const tint = (hex: string, share: number, towards = 255) => `#${channels(hex).map((v) => Math.round(v + (towards - v) * share).toString(16).padStart(2, '0')).join('')}`;
+
+/** Main and second colour for generated artwork, taken from the project's own palette. */
+function artworkColours(palette: string[] = []): [main: string, second: string] {
+  const strong = palette.filter((c) => /^#[0-9a-f]{6}$/i.test(c) && brightness(c) < 0.8);
+  const main = strong[0] ?? '#1f3a5f';
+  return [main, strong.find((c) => c !== main) ?? tint(main, 0.35)];
+}
+
+/** A pattern of circles, arcs and bars. The same title always gives the same picture. */
+function pattern(w: number, h: number, seed: number, main: string, second: string): string {
+  let state = seed;
+  const random = () => ((state = (state * 48271) % 2147483647) / 2147483647);
+  const size = w / (w > h ? 8 : 4);
+  const fills = [main, main, tint(main, 0.55), second, tint(second, 0.5), tint(main, 0.75)];
+  const out: string[] = [];
+  for (let y = 0; y < h; y += size) {
+    for (let x = 0; x < w; x += size) {
+      const fill = fills[Math.floor(random() * fills.length)];
+      const [r, b] = [x + size, y + size];
+      switch (Math.floor(random() * 6)) {
+        case 0: out.push(`<path d="M${x} ${y}H${r}A${size} ${size} 0 0 1 ${x} ${b}Z" fill="${fill}"/>`); break;
+        case 1: out.push(`<path d="M${r} ${b}H${x}A${size} ${size} 0 0 1 ${r} ${y}Z" fill="${fill}"/>`); break;
+        case 2: out.push(`<circle cx="${x + size / 2}" cy="${y + size / 2}" r="${size / 2}" fill="${fill}"/>`); break;
+        case 3: out.push(`<path d="M${x} ${y}H${r}A${size / 2} ${size / 2} 0 0 1 ${x} ${y}Z" fill="${fill}"/>`); break;
+        case 4: out.push(`<rect x="${x}" y="${y}" width="${size}" height="${size}" fill="${fill}"/><circle cx="${x + size / 2}" cy="${y + size / 2}" r="${size / 4}" fill="${tint(main, 0.88)}"/>`); break;
+        default: // An empty field keeps the pattern calm.
+      }
+    }
+  }
+  return out.join('\n  ');
 }
 
 export class AssetManager {
@@ -205,36 +221,23 @@ export class AssetManager {
     cacheCategory?: AssetCategory;
   }): Promise<{ filePath: string; sizeBytes: number }> {
     const w = input.width || (input.variant === 'hero' ? 1200 : 480);
-    const h = input.height || (input.variant === 'hero' ? 520 : 560);
-    const [c1, c2, c3] = artworkColours(input.palette);
+    const h = input.height || (input.variant === 'hero' ? 900 : 480);
+    const [main, second] = artworkColours(input.palette);
     const clean = (t: string) => t.replace(/[<>&"]/g, '').trim();
-    // Page headings already carry the text; artwork repeats it only for a logo or on request.
-    const caption = input.variant === 'logo' ? clean(input.title) : '';
     const safeSub = clean(input.subtitle || '');
-    const shift = [...(input.title || path.basename(input.destPath))].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 997, 7);
-    const u = (n: number) => Math.round(n * 10) / 10;
+    const seed = [...(input.title || path.basename(input.destPath))].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 2147483646, 7) + 1;
+    const logo = input.variant === 'logo';
+    const label = (text: string, y: number, size: number, fill: string) =>
+      text ? `\n  <text x="${w / 2}" y="${Math.round(y)}" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="${size}" font-weight="600" fill="${fill}">${text}</text>` : '';
+    // Page headings already carry the text; artwork repeats it only for a logo or on request.
+    const body = logo
+      ? `<rect width="100%" height="100%" fill="${main}"/>${label(clean(input.title), h * 0.5, 40, brightness(main) < 0.6 ? '#ffffff' : '#1b1d22')}${label(safeSub, h * 0.88, 18, brightness(main) < 0.6 ? '#ffffff' : '#1b1d22')}`
+      : `<rect width="100%" height="100%" fill="${tint(main, 0.88)}"/>
+  ${pattern(w, h, seed, main, second)}${safeSub ? `\n  <rect y="${h - 64}" width="100%" height="64" fill="${tint(main, 0.88)}"/>` : ''}${label(safeSub, h - 26, 18, '#1b1d22')}`;
 
-    const motif =
-      input.variant === 'hero'
-        ? `<circle cx="${u(w * (0.68 + (shift % 20) / 100))}" cy="${u(h * 0.45)}" r="${u(h * 0.38)}" fill="${c3}" fill-opacity="0.14"/>
-  <circle cx="${u(w * (0.68 + (shift % 20) / 100))}" cy="${u(h * 0.45)}" r="${u(h * 0.24)}" fill="${c3}" fill-opacity="0.2"/>
-  <path d="M0 ${u(h * 0.78)} C ${u(w * 0.25)} ${u(h * 0.6)}, ${u(w * 0.5)} ${u(h * 0.98)}, ${w} ${u(h * 0.7)} L ${w} ${h} L 0 ${h} Z" fill="${c3}" fill-opacity="0.18"/>`
-        : `<rect x="${u(w * 0.2)}" y="${u(h * 0.18)}" width="${u(w * 0.6)}" height="${u(h * 0.6)}" rx="${10 + (shift % 40)}" fill="${c3}" fill-opacity="0.16" stroke="${c3}" stroke-opacity="0.35" stroke-width="2"/>
-  <circle cx="${u(w * (0.38 + (shift % 24) / 100))}" cy="${u(h * 0.42)}" r="${u(w * (0.1 + (shift % 6) / 100))}" fill="${c3}" fill-opacity="0.35"/>
-  <path d="M ${u(w * 0.24)} ${u(h * 0.72)} L ${u(w * (0.4 + (shift % 10) / 100))} ${u(h * 0.52)} L ${u(w * 0.6)} ${u(h * 0.68)} L ${u(w * 0.76)} ${u(h * 0.48)} L ${u(w * 0.76)} ${u(h * 0.74)} L ${u(w * 0.24)} ${u(h * 0.74)} Z" fill="${c3}" fill-opacity="0.3"/>`;
-    const label = (text: string, y: number, size: number) =>
-      text ? `\n  <text x="${w / 2}" y="${u(y)}" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="${size}" font-weight="600" fill="${c3}">${text}</text>` : '';
-
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img">
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" data-artwork="${input.variant ?? 'category'}">
   <title>${clean(input.title)}</title>
-  <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="${c1}"/>
-      <stop offset="100%" stop-color="${c2}"/>
-    </linearGradient>
-  </defs>
-  <rect width="100%" height="100%" fill="url(#bg)"/>
-  ${motif}${label(caption, h * 0.5, 40)}${label(safeSub, h * 0.88, 18)}
+  ${body}
 </svg>
 `;
 

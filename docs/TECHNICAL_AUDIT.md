@@ -51,6 +51,7 @@ Each of these passed the checks of the moment and now has a regression test.
 | **False success:** the menu was cut off at the left edge of a desktop window and the site still passed. Only the phone width was measured. Found by looking at the screenshots | Text cut off at 1280 px fails the test. NEXORA's menu rules reset the margins |
 | **False success:** "Business Logo" and "Detailed descriptions of our services." passed as content | Added to the filler rules |
 | A working tip calculator was refused because the page had only 12 words | A page with several controls counts as content |
+| "Add a section to the services page" changed the home page, because the pattern for page names never matched. The test did not check which page changed | Pattern corrected. The test now requires that the named page changes and the home page does not |
 | The phone menu stayed invisible because the model's stylesheet used `visibility: hidden`. Ten repairs went to the script and the pages, none to the stylesheet | NEXORA's menu rules reset it, and a menu that cannot be used is repaired in the stylesheet first |
 | The last colour fix was applied but never tested, because the repair loop had run out of rounds | Fixes made by the application no longer use up a round |
 | A finished home page without `</body></html>` made all four pages look cut off and cost up to three model calls each | Missing closing tags are added when every block is closed. A page that stops halfway still fails |
@@ -97,8 +98,10 @@ message ─► intent (rules, model only as tie-break) ─► conversation: plai
 Generated sites are not always entirely the model's work. This is deliberate, and visible here:
 
 - The navigation (markup, styles and script) always comes from the application, and text that cannot be read against its background is recoloured by it.
-- If the model fails twice on the script or stylesheet, the third attempt uses known-good code from `contract.ts` and `generate.ts`, and the reply names those files. A site can therefore pass with a plain stylesheet or a standard contact form.
-- Pictures are generated SVG illustrations, not photographs.
+- The look of a new site comes from `stylesheet.ts`: design settings worked out from the requested colours, style and purpose, with calculated contrast, and base styles in a cascade layer. The model is asked only for rules about classes the base does not cover, or for a look the settings cannot express. Its other rules are dropped, and it never sees or rewrites the base.
+- A change of colours replaces the settings and redraws the generated pictures, without a model call. Other styling changes are added after the base. A site with a stylesheet from elsewhere, or from an earlier version, is still edited as a whole file.
+- If the model fails twice on the script or stylesheet, the third attempt uses known-good code from `contract.ts`, or the base stylesheet without added rules, and the reply names those files.
+- Pictures are generated SVG patterns in the site's colours, not photographs. They do not show the product or person they stand for.
 
 ## 3. Security
 
@@ -135,7 +138,7 @@ The good and bad example shops in `core.test.ts` guard the browser test itself: 
 - After a refused file change the website pipeline tries again, so the same question can come up to three times. "Deny and stop the task" ends it at once.
 - Specification parsing is mostly English, with basic Sinhala support. Other languages get model-written questions but weaker extraction.
 - `requirements.ts` reports on websites in detail, on other software only at file level.
-- Browser checks measure function, readability and overflow. They do not judge whether a design looks good.
+- Browser checks measure function, readability and overflow. They do not judge whether a design looks good. The base stylesheet was judged by eye, on sample pages and recorded runs.
 - There are no installers.
 - Small models vary from run to run. The same request can pass at once, need repairs or end as incomplete. No success rate has been measured.
 - The VS Code extension was exercised against a stand-in server only, not inside VS Code.

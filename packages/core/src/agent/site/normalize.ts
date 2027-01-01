@@ -38,7 +38,7 @@ export function normalizeHtml(html: string, page: string, plan: SitePlan, single
   if (head.length > 0) out = out.replace(/\s*<\/head>/i, `\n  ${head.join('\n  ')}\n</head>`);
 
   out = out.replace(/(&copy;|©)(\s*)20\d\d\b/gi, (_m, sign, gap) => `${sign}${gap}${new Date().getFullYear()}`);
-  out = fixPageLinks(linkCallToAction(placeFormIds(out), page, plan), plan);
+  out = fixPageLinks(linkCallToAction(placeProductsId(placeFormIds(placeLateSections(out))), page, plan), plan);
   return closeDocument(out).trimEnd() + '\n';
 }
 
@@ -90,6 +90,28 @@ export function linkCallToAction(html: string, page: string, plan: SitePlan, dea
     const target = others.find((p) => slug(text).includes(slug(pageTitle(p)))) ?? (/\b(?:shop|browse)\b/i.test(text) ? others.find((p) => /product|shop|store|collection/i.test(p)) : undefined) ?? others.find((p) => /contact|book/i.test(p)) ?? others[0];
     return `<a href="${target}"${attrs.replace(/\s*\b(?:type|onclick)=(?:"[^"]*"|'[^']*')/gi, '')}>${text}</a>`;
   });
+}
+
+/** A section after the footer, often the cart, belongs at the end of the content. Overlays stay where they are. */
+function placeLateSections(html: string): string {
+  const main = html.search(/<\/main>/i);
+  const footer = html.search(/<\/footer>/i);
+  if (main < 0 || footer < main) return html;
+  const late: string[] = [];
+  const rest = html.slice(footer).replace(/\s*<section\b([^>]*)>(?:(?!<\/?section\b)[\s\S])*<\/section>/gi, (section, attrs: string) => {
+    if (/\bhidden\b|modal|dialog|overlay|drawer|popup|toast/i.test(attrs)) return section;
+    late.push(section.trim());
+    return '';
+  });
+  if (late.length === 0) return html;
+  return `${html.slice(0, main).trimEnd()}\n        ${late.join('\n        ')}\n    ${html.slice(main, footer)}${rest}`;
+}
+
+/** The element around the product cards is the catalogue, whether or not the model gave it its id. */
+function placeProductsId(html: string): string {
+  if (/\bid=["']products["']/i.test(html)) return html;
+  return html.replace(/<(div|section|ul)\b([^>]*)>(?=\s*<(?:article|div|li)\b[^>]*class=["'][^"']*\bproduct-card\b)/i, (tag, name: string, attrs: string) =>
+    (/\bid=/i.test(attrs) ? tag : `<${name} id="products"${attrs}>`));
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/<[^>]*>/g, '').replace(/&amp;/g, 'and').replace(/\bus\b/g, '').replace(/[^a-z0-9]+/g, '');

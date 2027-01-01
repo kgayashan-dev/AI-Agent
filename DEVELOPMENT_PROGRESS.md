@@ -20,7 +20,7 @@ Details and root causes: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md). Rec
 | VS Code extension | Yes | Stand-in server only | No | Not run in VS Code |
 | Model comparison (P4), repository engineering (P5) | Not started | - | - | - |
 
-Automated tests on the final code: **92 of 92 pass** (core 80, server 6, desktop 6), after a full `npm run build`. The desktop check typed one request into the real Electron window, on a copy of the user's data, and it finished with a tested file and no console errors.
+Automated tests on the final code: **105 of 105 pass** (core 93, server 6, desktop 6), after a full `npm run build`. The desktop check typed one request into the real Electron window, on a copy of the user's data, and it finished with a tested file and no console errors.
 
 Live runs were made once per scenario with `qwen2.5-coder:7b`. They are not a success rate.
 
@@ -34,9 +34,17 @@ Live runs were made once per scenario with `qwen2.5-coder:7b`. They are not a su
 - Colours are defined once, in `apps/desktop/src/index.css`, for the dark and the light theme.
 - Shortcuts: Cmd/Ctrl+N new conversation, +B sidebar, +E files, +K search, Esc stops the task.
 
+## Site design (31 December 2026)
+
+- Every new site starts from NEXORA's own stylesheet (`packages/core/src/agent/site/stylesheet.ts`). Colours, fonts and corners are worked out from the request, and text and controls keep a contrast of at least 4.5 to their background.
+- The model builds pages from a fixed set of blocks and adds rules only for classes the base does not cover. In the live runs with `qwen2.5-coder:7b` it needed none.
+- A colour change is applied without a model call and also redraws the generated pictures.
+- Live runs: business site with two later changes (once), shop (three times), restaurant (twice), tip calculator (once). All passed their browser tests; only the last shop run used the final code. Looking at the pages showed flaws the tests had missed (an invisible button in the closing band, tiny filter buttons, a ragged product grid, olive taken from the name "Olive Court", a cart below the footer). Each has a regression test now.
+- Sites made by earlier versions keep their stylesheet.
+
 ## Roadmap
 
-1. **Site design.** Sites work but look plain. `qwen2.5-coder:7b` writes weak stylesheets, and no check judges appearance. Next step: let every site start from NEXORA's own stylesheet and let the model only adapt it. Then compare other models that fit in 16 GB (`qwen3.5:9b` is already installed) with the scenarios in `scripts/acceptance`.
+1. **Site design, next steps.** No check judges appearance yet. Real photos and product pictures are missing: generated pictures are patterns. Then compare other models that fit in 16 GB with the scenarios in `scripts/acceptance`.
 2. **Existing repositories.** Give the tool loop the same evidence standard as websites: detect the project's own test command, run it before and after a change, and report the difference.
 3. **Multi-agent mode.** It works only on request, and its results are not behaviour-tested. Keep it off by default until they are.
 4. **Desktop tests.** `App.tsx` is split into components now, but only the timeline and diff logic has automated tests. Add tests for the window itself.

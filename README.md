@@ -53,6 +53,7 @@ The live acceptance scenarios use a real model and take minutes. See [docs/accep
 
 - Generated projects are stored in `~/NEXORA-Workspace/Projects`, settings and conversations in `~/.nexora`.
 - If the model fails twice on a stylesheet or script, NEXORA uses its own standard version and says so in the reply.
-- Pictures are generated SVG illustrations. Contact details on generated pages are made-up examples.
+- New sites start from NEXORA's own stylesheet, in your colours. To restyle one by hand, change the design settings at the top of its stylesheet.
+- Pictures are generated SVG patterns, not photographs. Contact details on generated pages are made-up examples.
 - Commands are confined by the operating system on macOS only. On Linux and Windows, commands that run project code always ask first.
 - Known limits and open work: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md).

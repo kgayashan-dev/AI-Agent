@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { BrowserQaReport, hashZipEntries, OrchestratorResult } from './index.js';
-import { CSS, harness, Harness, projectsIn, read, siteModel, TEST_B, toolsUsed } from './testing/harness.js';
+import { harness, Harness, ownBox, projectsIn, read, siteModel, TEST_B, toolsUsed } from './testing/harness.js';
 
 describe('B, D, G: one website through its whole life', () => {
   let h: Harness;
@@ -70,8 +70,7 @@ describe('B, D, G: one website through its whole life', () => {
       if (!prompt.startsWith('Update ')) return undefined;
       const current = prompt.slice(prompt.lastIndexOf('<untrusted_data')).replace(/^<untrusted_data[^>]*>\n/, '').replace(/\n<\/untrusted_data>[\s\S]*$/, '');
       if (prompt.startsWith('Update index.html')) return '```html\n' + current.replace('</main>', `<section class="testimonials"><h2>Testimonials</h2><p>"They doubled our revenue in a year." Nimal, Lake Tea</p></section></main>`) + '\n```';
-      if (/navy/.test(prompt.split('<untrusted_data')[0])) return '```css\n' + current.replace('#800000', '#000080') + '\n```';
-      return '```css\n' + current + '\n.testimonials { background: #f7eeee; }\n```';
+      return '```css\n.testimonials { background: #f7eeee; }\n```';
     }));
     const r = await next.say(change);
     assert.equal(r.taskStatus, 'completed', r.reply);
@@ -94,6 +93,14 @@ describe('B, D, G: one website through its whole life', () => {
     const r = await h.say('Change the colour scheme to navy and white.', { session: other });
     assert.equal(other.activeProjectRoot, root, r.reply);
     assert.deepEqual(other.projectSpec?.colors, ['navy', 'white']);
+    assert.equal(r.taskStatus, 'completed', r.reply);
+    const css = await fs.readFile(path.join(root, 'style.css'), 'utf-8');
+    assert.match(css, /--primary: #0b1f3a;/);
+    assert.doesNotMatch(css, /#800000/);
+    assert.ok(!h.prompts.some((p) => /navy/.test(p) && p.startsWith('Update ')), 'colours are design settings and need no model call');
+    const pictures = await fs.readdir(path.join(root, 'assets', 'images'));
+    assert.ok(pictures.length > 0);
+    for (const f of pictures) assert.doesNotMatch(await fs.readFile(path.join(root, 'assets', 'images', f), 'utf-8'), /#800000/, `${f} follows the new colours`);
     assert.equal((await projectsIn(h)).length, 1);
   });
 
@@ -111,11 +118,15 @@ describe('B, D, G: one website through its whole life', () => {
     const next = await h.restart(siteModel((prompt) => {
       if (!prompt.startsWith('Update ')) return undefined;
       const current = prompt.slice(prompt.lastIndexOf('<untrusted_data')).replace(/^<untrusted_data[^>]*>\n/, '').replace(/\n<\/untrusted_data>[\s\S]*$/, '');
-      return prompt.startsWith('Update services.html') ? '```html\n' + current.replace('</main>', '<section class="pricing"><h2>Pricing</h2><p>Plans start at 90 dollars a month.</p></section></main>') + '\n```' : '```css\n' + current + '\n.pricing { padding: 32px; }\n```';
+      return prompt.startsWith('Update services.html') ? '```html\n' + current.replace('</main>', '<section class="pricing"><h2>Pricing</h2><p class="price-note">Plans start at 90 dollars a month.</p></section></main>') + '\n```' : '```css\n.price-note { padding: 32px; }\n```';
     }));
+    const home = await fs.readFile(path.join(root, 'index.html'), 'utf-8');
     const r = await next.say('Add a pricing section to the services page.');
     assert.equal(r.taskStatus, 'completed', r.reply);
     assert.equal(await fs.readFile(file, 'utf-8'), old);
+    assert.match(await fs.readFile(path.join(root, 'services.html'), 'utf-8'), /class="pricing"/, 'the page named in the request changes');
+    assert.equal(await fs.readFile(path.join(root, 'index.html'), 'utf-8'), home, 'the home page does not');
+    assert.match(await fs.readFile(path.join(root, 'style.css'), 'utf-8'), /\.price-note \{ padding: 32px; \}/);
     assert.match(r.reply, /filler text from before[\s\S]*about\.html[\s\S]*"Service 1"/);
   });
 
@@ -144,8 +155,9 @@ describe('repairs', () => {
   });
 
   it('shows the phone menu although the stylesheet hides its button', async () => {
-    const h = await harness(siteModel((prompt) => (prompt.startsWith('Write the complete stylesheet') ? CSS.replace(/\n```$/, '\n.menu-toggle{visibility:hidden}\n.site-nav:not(.open){opacity:0}\n```') : undefined)));
-    const r = await h.say(REQUEST);
+    const h = await harness(siteModel((prompt) => (prompt.startsWith('Write extra CSS rules') ? '```css\n.menu-toggle{visibility:hidden}\n.site-nav:not(.open){opacity:0}\n.hero h1{text-transform:uppercase}\n```' : undefined)));
+    const r = await h.say(`${REQUEST} The main heading should be uppercase.`);
+    assert.match(await read(h, 'style.css'), /visibility: ?hidden[\s\S]*uppercase/, 'the harmful rule is really in the file');
     assert.equal(r.taskStatus, 'completed', r.reply);
     assert.equal(h.prompts.filter((p) => /^(?:Fix|Repair|Correct)/.test(p)).length, 0, 'no model call was needed');
   });
@@ -166,6 +178,7 @@ describe('repairs', () => {
     // A repair that returns the file as it is: valid, but no help.
     const same = (prompt: string) => {
       const file = prompt.match(/^(?:Fix|Repair|Correct)\S* .*?([\w-]+\.(html|css|js))/);
+      if (file?.[2] === 'css') return '```css\n.hero { letter-spacing: 0; }\n```';
       const body = file && prompt.match(new RegExp(`<untrusted_data[^>]*file:${file[1]}[^>]*>\\n([\\s\\S]*?)\\n</untrusted_data>`));
       return body ? `\`\`\`${file[2]}\n${body[1]}\n\`\`\`` : undefined;
     };

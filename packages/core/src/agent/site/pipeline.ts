@@ -5,13 +5,14 @@ import type { ModelProvider } from '../../models/provider.js';
 import type { ExecutionBroker } from '../../tools/registry.js';
 import { BrowserQaReport, QaCheck, runWebsiteBrowserQa } from '../../browser/qa.js';
 import { DeliverableScheduler, DeliverableTask, extractCode } from '../deliverableScheduler.js';
-import { extractFeatures, extractPagesFromPrompt } from '../spec.js';
+import { extractColors, extractFeatures, extractPagesFromPrompt } from '../spec.js';
 import { checkSite, Defect, listProjectFiles } from './checks.js';
 import { planSite, referenceScript, SitePlan, ensureMenuScript } from './contract.js';
 import {
-  cssPrompt, fallbackCss, generateText, homePrompt, innerPagePrompt, jsPrompt, modifyPrompt, otherFilePrompt, repairPrompt, selectFilesPrompt, singleFilePrompt,
+  addStylesPrompt, changeStylesPrompt, fixStylesPrompt, generateText, homePrompt, innerPagePrompt, jsPrompt, modifyPrompt, otherFilePrompt, repairPrompt, selectFilesPrompt, singleFilePrompt,
 } from './generate.js';
 import { composePage, ensureNavigation, ImageNeed, localizeImages, normalizeCss, normalizeHtml, linkCallToAction } from './normalize.js';
+import { acceptRules, applyTokens, artPalette, buildStylesheet, freeIds, joinStylesheet, putBaseStyle, splitStylesheet, takeBaseStyle, trimPageStyles, uncoveredClasses } from './stylesheet.js';
 
 export interface SitePipelineOptions {
   spec: ProjectSpecification;
@@ -52,6 +53,9 @@ export interface SitePipelineResult {
 const isHtml = (f: string) => /\.html?$/i.test(f);
 const isCss = (f: string) => /\.css$/i.test(f);
 const isJs = (f: string) => /\.js$/i.test(f);
+const STYLE_REQUEST = /\b(colou?rs?|font|style|css|spacing|margin|padding|background|theme|bigger|smaller|larger|width|height|align|cent(?:er|re)|rounded|shadow|layout|responsive|mobile|dark\s+mode|hover|gradient|size)\b/i;
+/** Wishes about the look that the design settings cannot express. */
+const STYLE_DETAIL = /\b(uppercase|capital letters|italic|underlin\w+|sticky|shadows?|gradients?|glassmorphism|rounded|square corners|animat\w+|hover|transparent|bigger|larger|smaller|cent(?:er|re)d|full[- ]width|fonts?)\b/i;
 const REDACTED = /\[REDACTED(?:_[A-Z_]+)?\]|<\/?untrusted_data/;
 
 /**
@@ -66,6 +70,8 @@ export class SitePipeline {
   /** Files for which the application's own known-good code was used. */
   private readonly standard = new Set<string>();
   private readonly recoloured = new Set<string>();
+  /** The requested colours are in place, without a model call. */
+  private recolouredSite = false;
   private readonly knownFiller = new Set<string>();
 
   constructor(private readonly o: SitePipelineOptions) {
@@ -108,6 +114,7 @@ export class SitePipeline {
 
     await this.generatePending();
     if (this.o.change) {
+      await this.restyle(this.o.change);
       for (const f of changeFiles) await this.modify(f, this.o.change);
     }
     await this.refreshNavigation();
@@ -175,10 +182,10 @@ export class SitePipeline {
     const lastTry = task.attempts >= 3;
     this.standard.delete(file);
     // A new stylesheet has none of the earlier corrections.
-    if (isCss(file)) this.recoloured.clear();
+    if (isCss(file) || spec.singleFile) this.recoloured.clear();
     if (lastTry && isCss(file)) {
       this.standard.add(file);
-      return fallbackCss(this.plan);
+      return buildStylesheet(this.plan.design);
     }
     // Features without known-good code (a site-specific button, say) still need the model.
     const reference = lastTry && isJs(file) ? referenceScript(this.plan, spec.features).trim() : '';
@@ -192,10 +199,15 @@ export class SitePipeline {
     const home = texts.get(this.plan.pages[0]);
     const inner = isHtml(file) && file !== this.plan.pages[0] && Boolean(home) && !repairing;
 
+    const sheet = isCss(file) && current !== null ? splitStylesheet(current) : null;
+    // A stylesheet the user brought along is repaired as a whole, as before.
+    if (isCss(file) && (sheet || !repairing)) return this.composeStyles(sheet, defects, [...htmlOnly(texts).values()].join('\n'));
+
+    const page = spec.singleFile && isHtml(file);
+    const kept = page && current !== null ? takeBaseStyle(current) : { html: current ?? '', css: null };
     let prompt: string;
-    if (repairing) prompt = repairPrompt(file, current!, defects, spec, this.plan, texts);
-    else if (isHtml(file)) prompt = spec.singleFile ? singleFilePrompt(spec, this.plan, file) : inner ? innerPagePrompt(spec, this.plan, file, home!) : homePrompt(spec, this.plan, file);
-    else if (isCss(file)) prompt = cssPrompt(spec, this.plan, htmlOnly(texts));
+    if (repairing) prompt = repairPrompt(file, kept.html, defects, spec, this.plan, texts);
+    else if (isHtml(file)) prompt = spec.singleFile ? singleFilePrompt(spec, this.plan, file) : inner ? innerPagePrompt(spec, this.plan, file) : homePrompt(spec, this.plan, file);
     else if (isJs(file)) prompt = jsPrompt(spec, this.plan, htmlOnly(texts));
     else prompt = otherFilePrompt(spec, this.plan, file);
     if (defects.length > 0 && !repairing) prompt += `\n\nEarlier attempts had these problems; avoid them:\n${defects.slice(0, 6).map((d) => `- ${d}`).join('\n')}`;
@@ -204,12 +216,84 @@ export class SitePipeline {
     const { code, incomplete } = extractCode(reply.text, path.extname(file).toLowerCase(), reply.truncated);
     if (!code || incomplete || REDACTED.test(code)) return null;
     if (inner) return composePage(home!, code, file, this.plan);
+    if (page && repairing) return kept.css ? putBaseStyle(code, kept.css) : code;
+    if (page) return putBaseStyle(this.wishes().length > 0 ? code : trimPageStyles(code), buildStylesheet(this.plan.design));
     return code;
   }
 
+  private wishes(): string[] {
+    return this.o.spec.statements.filter((s) => STYLE_DETAIL.test(s));
+  }
+
+  /** The base stylesheet, plus the model's rules for what it does not cover. Often that is nothing. */
+  private async composeStyles(sheet: ReturnType<typeof splitStylesheet>, defects: string[], html: string): Promise<string | null> {
+    const base = sheet ?? splitStylesheet(buildStylesheet(this.plan.design))!;
+    const fixing = sheet !== null && defects.length > 0;
+    const classes = uncoveredClasses(html, fixing ? '' : base.own);
+    const wishes = this.wishes();
+    if (!fixing && classes.length === 0 && wishes.length === 0) return joinStylesheet(base.base, base.own);
+    const prompt = fixing ? fixStylesPrompt(this.plan, html, base.own, defects) : addStylesPrompt(this.plan, html, classes, wishes);
+    const rules = await this.styleRules(prompt, [...classes, ...freeIds(html)], fixing || wishes.length > 0);
+    if (rules === null) return null;
+    return joinStylesheet(base.base, fixing ? rules : `${base.own}\n${rules}`);
+  }
+
+  private async styleRules(prompt: string, names: string[], any: boolean): Promise<string | null> {
+    const reply = await generateText(this.o.provider, this.o.settings, prompt, this.o.signal);
+    const { code, incomplete } = extractCode(reply.text, '.css', reply.truncated);
+    return !code || incomplete || REDACTED.test(code) ? null : acceptRules(code, names, any);
+  }
+
+  /** New colours or a new style are design settings, so they need no model and cannot damage the rest. */
+  private async restyle(request: string): Promise<void> {
+    const { spec, previousSpec } = this.o;
+    if (!previousSpec) return;
+    const coloursChanged = spec.colors.join() !== previousSpec.colors.join();
+    const styleChanged = spec.visualDesignPreferences.join() !== previousSpec.visualDesignPreferences.join() && /\b(?:styles?|design|look|feel|theme|mode)\b/i.test(request);
+    if (!coloursChanged && !styleChanged) return;
+    const file = spec.singleFile ? this.plan.pages[0] : this.plan.css;
+    const current = await this.read(file);
+    const page = spec.singleFile && current !== null ? takeBaseStyle(current) : null;
+    const sheet = splitStylesheet((page ? page.css : current) ?? '');
+    if (!sheet) return;
+    this.o.onStatus('generating', `Applying the new ${coloursChanged ? 'colours' : 'style'} to ${file}`);
+    const css = applyTokens(sheet, this.plan.design, styleChanged);
+    if (!(await this.write(file, page ? putBaseStyle(page.html, css) : css))) return;
+    this.recolouredSite = coloursChanged;
+    if (!coloursChanged) return;
+    for (const f of (await listProjectFiles(this.o.root)).filter((f) => /\.svg$/i.test(f))) {
+      const svg = await this.read(f);
+      const variant = svg?.match(/<svg[^>]*\bdata-artwork="(hero|product|category)"/)?.[1] as ImageNeed['variant'] | undefined;
+      if (variant) await this.writeImage({ file: f, title: svg!.match(/<title>([^<]*)<\/title>/)?.[1] ?? '', variant });
+    }
+  }
+
+  /** Adds rules to a stylesheet made here. The base is never sent to the model or rewritten by it. */
+  private async modifyStyles(file: string, sheet: { base: string; own: string }, request: string, problems: string[]): Promise<void> {
+    const html = [...htmlOnly(await this.readRequired()).values()].join('\n');
+    const classes = uncoveredClasses(html, sheet.own);
+    const styling = STYLE_REQUEST.test(request);
+    if (classes.length === 0 && (!styling || (this.recolouredSite && onlyColours(request)))) return;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      this.throwIfAborted();
+      this.o.onStatus('generating', `Adding styles to ${file}${attempt > 1 ? ' (second attempt)' : ''}`);
+      const rules = await this.styleRules(changeStylesPrompt(this.plan, html, sheet.own, request, classes, this.recolouredSite, problems), [...classes, ...freeIds(html)], styling);
+      if (rules) {
+        await this.write(file, joinStylesheet(sheet.base, `${sheet.own}\n${rules}`));
+        return;
+      }
+      problems = ['The reply contained no complete CSS rule for this change'];
+    }
+    this.o.onStatus('correcting', `Kept ${file} unchanged: ${problems[0]}`);
+  }
+
   private async modify(file: string, request: string, problems: string[] = []): Promise<void> {
-    const original = await this.read(file);
-    if (original === null) return;
+    const stored = await this.read(file);
+    if (stored === null) return;
+    const sheet = isCss(file) ? splitStylesheet(stored) : null;
+    if (sheet) return this.modifyStyles(file, sheet, request, problems);
+    const { html: original, css: baseStyle } = this.o.spec.singleFile && isHtml(file) ? takeBaseStyle(stored) : { html: stored, css: null };
+    if (baseStyle && this.recolouredSite && onlyColours(request)) return;
     const texts = await this.readRequired();
     for (let attempt = 1; attempt <= 2; attempt++) {
       this.throwIfAborted();
@@ -218,7 +302,7 @@ export class SitePipeline {
       const { code, incomplete } = extractCode(reply.text, path.extname(file).toLowerCase(), reply.truncated);
       problems = incomplete || !code ? ['The reply was cut off before the end of the file'] : lostContent(file, original, code, request);
       if (problems.length === 0) {
-        await this.write(file, code);
+        await this.write(file, baseStyle ? putBaseStyle(code, baseStyle) : code);
         return;
       }
     }
@@ -255,10 +339,10 @@ export class SitePipeline {
     const picked = new Set(named);
     const text = request.toLowerCase();
     const pages = existing.filter(isHtml);
-    const mentioned = pages.filter((p) => p !== 'index.html' && new RegExp(`\\b${p.replace(/\\.html?$/i, '').replace(/-/g, '[ -]')}\\b`, 'i').test(text));
+    const mentioned = pages.filter((p) => p !== 'index.html' && new RegExp(`\\b${p.replace(/\.html?$/i, '').replace(/-/g, '[ -]')}\\b`, 'i').test(text));
     const { add } = extractFeatures(request);
     const behaviour = /\b(click|toggle|filter|search|validat|calculat|slider|carousel|modal|accordion|tabs?|menu|cart|checkout|form|button|script|function|sort|dark\s+mode|counter|animate)/i.test(text) || add.length > 0;
-    const style = /\b(colou?rs?|font|style|css|spacing|margin|padding|background|theme|bigger|smaller|larger|width|height|align|cent(?:er|re)|rounded|shadow|layout|responsive|mobile|dark\s+mode|hover|gradient|size)\b/i.test(text) || spec.changes.at(-1)?.summary.some((s) => /^colours|^style/.test(s));
+    const style = STYLE_REQUEST.test(text) || spec.changes.at(-1)?.summary.some((s) => /^colours|^style/.test(s));
     const content = /\b(add|include|insert|section|text|heading|title|image|remove|delete|replace|rename|write|content|paragraph|testimonials?|faq|pricing|team|footer|header|hero|link|phone|address|email|products?)\b/i.test(text);
     const visualOnly = style && !/\b(add|include|insert|section|text|image|testimonials?|toggle|button)\b/i.test(text);
     // A request that is fully satisfied by a new page needs no edits beyond navigation.
@@ -454,8 +538,7 @@ export class SitePipeline {
   }
 
   private writeImage(need: ImageNeed): Promise<boolean> {
-    const colours = this.plan.palette.map((c) => c.hex);
-    return this.call('generate_svg', { path: need.file, title: need.title, variant: need.variant, palette: colours }, `Drawing ${need.file}`, need.file);
+    return this.call('generate_svg', { path: need.file, title: need.title, variant: need.variant, palette: artPalette(this.plan.design) }, `Drawing ${need.file}`, need.file);
   }
 
   private async call(name: string, args: Record<string, unknown>, label: string, file: string): Promise<boolean> {
@@ -523,6 +606,14 @@ export class SitePipeline {
 
 function htmlOnly(files: Map<string, string>): Map<string, string> {
   return new Map([...files].filter(([f]) => isHtml(f)));
+}
+
+/** Whether a request is about nothing but colours, such as "Make the background navy instead of white". */
+export function onlyColours(request: string): boolean {
+  let rest = request.toLowerCase();
+  for (const c of extractColors(request)) rest = rest.replaceAll(c, ' ').replaceAll(c.replace('grey', 'gray'), ' ');
+  const words = rest.match(/[a-z]{2,}/g) ?? [];
+  return words.every((w) => /^(?:make|change|use|switch|set|turn|replace|please|can|could|you|want|like|would|the|my|our|its|it|to|with|of|for|in|on|and|from|instead|into|be|is|now|new|only|site|website|page|pages|whole|entire|all|colou?rs?|scheme|palette|theme|background|main|primary|accent)$/.test(w));
 }
 
 /** A small model rewriting a file may silently drop parts of it. */

@@ -1,5 +1,6 @@
 import { ProjectSpecification, SiteFeature } from '../../types.js';
 import { colorHex, pageTitle } from '../spec.js';
+import { DesignTokens, designTokens } from './stylesheet.js';
 
 /**
  * The agreement every generated file is written against. HTML, CSS and JavaScript are produced in
@@ -180,6 +181,8 @@ export interface SitePlan {
   owner: Partial<Record<SiteFeature, string>>;
   palette: Array<{ name: string; hex: string }>;
   siteName: string;
+  /** Colours, type and corners for this site. */
+  design: DesignTokens;
   /** Everything the user wrote about the project, in lower case. */
   requested: string;
   otherFiles: string[];
@@ -192,14 +195,18 @@ export function planSite(spec: ProjectSpecification): SitePlan {
   for (const f of spec.features) {
     owner[f] = f === 'contact_form' ? pick(/contact|book|reserv|register|enquir/i) : /product|cart|checkout|filter/.test(f) ? pick(/product|shop|store|collection|menu/i) : pages[0];
   }
+  const palette = spec.colors.map((name) => ({ name, hex: colorHex(name) ?? '' })).filter((c) => c.hex);
+  const siteName = spec.projectName || defaultName(spec);
+  const requested = spec.statements.join(' ').toLowerCase();
   return {
     pages,
     css: spec.requiredFiles.find((f) => /\.css$/i.test(f)) ?? 'style.css',
     js: spec.requiredFiles.find((f) => /\.js$/i.test(f)) ?? 'script.js',
     owner,
-    palette: spec.colors.map((name) => ({ name, hex: colorHex(name) ?? '' })).filter((c) => c.hex),
-    siteName: spec.projectName || defaultName(spec),
-    requested: spec.statements.join(' ').toLowerCase(),
+    palette,
+    siteName,
+    design: designTokens({ palette, siteName, requested, purpose: spec.purpose || (spec.features.includes('todo_list') ? 'app' : spec.objective), preferences: spec.visualDesignPreferences }),
+    requested,
     otherFiles: spec.requiredFiles.filter((f) => !/\.(?:html?|css|js|svg|png|jpe?g|webp)$/i.test(f)),
   };
 }
