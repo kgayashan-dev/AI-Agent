@@ -106,11 +106,20 @@ Generated sites are not always entirely the model's work. This is deliberate, an
 
 ### The user's own pictures
 
-- The window redraws each picture (at most 1920 pixels, WebP), which removes hidden data such as the location, and uploads it to the local library. The server accepts PNG, JPEG, WebP and GIF by content, up to 10 MB. A request names pictures by id, never by path.
+- The window redraws each picture (at most 1920 pixels wide, WebP; long page pictures keep up to 7000 pixels of height so that their text stays readable), which removes hidden data such as the location, and uploads it to the local library. The server accepts PNG, JPEG, WebP and GIF by content, up to 10 MB. A request names pictures by id, never by path.
 - Pictures belong to the conversation and project they were added to. Nothing offers them to another project.
-- No model sees a picture. `pictures.ts` compares the description with the alternative text and file name on the page, and all words of the shorter one must occur in the longer one. A picture without a description can only become the top picture of the home page.
+- No model sees a picture that goes onto a site. `pictures.ts` compares the description with the alternative text and file name on the page, and all words of the shorter one must occur in the longer one. A picture without a description can only become the top picture of the home page.
 - A picture is copied into the project only when a page shows it. The reply names the pictures that were used and those that found no place.
 - A request about nothing but pictures changes the pages without a model call.
+
+### A picture of a page as the design
+
+- A picture marked as a design is never part of the site. It is read once by a model installed on this computer that can see (`qwen3.5:9b` in the recorded runs). Models that run on a remote server are not used for this. Without a fitting model, NEXORA says so.
+- `design.ts` turns the answer into a bounded description: at most 12 sections, each with one of 19 known layouts. Models name colours only roughly, so the exact ones are measured in the picture (`browser/picture.ts`). Text from the picture is treated as untrusted.
+- NEXORA shows the description and waits. Corrections in plain words are applied by rule, and an instruction that fits nothing in the plan is named. Nothing is written to disk before the user agrees.
+- `designPage.ts` builds the page, so the sections, their order and their counts do not depend on the coding model. That model only writes the texts. Titles, prices and the currency seen in the picture are kept. The script is the reference code.
+- The page then goes through the same static checks, browser tests and packaging as every other site, plus one requirement: the sections of the design in the same order.
+- Limits: where a tinted band covers more of the picture than the page itself, its colour can be taken for the page colour (seen with the restaurant design). The user sees the colours before the build and can correct them. One page per picture, one picture at a time. Fonts, spacing, icons and photos are not copied.
 
 ### How pages look
 

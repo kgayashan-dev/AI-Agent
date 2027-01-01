@@ -5,6 +5,8 @@ export interface IntentContext {
   hasActiveProject?: boolean;
   /** Requirements are being gathered and nothing has been built yet. */
   gatheringRequirements?: boolean;
+  /** The user was shown what NEXORA read from a picture and is asked whether it is right. */
+  confirmingDesign?: boolean;
   /** The active project's last task did not complete. */
   hasUnfinishedTask?: boolean;
   /** The user opened a real folder that is not NEXORA's own source tree. */
@@ -125,6 +127,10 @@ export function decideIntent(prompt: string, ctx: IntentContext = {}): IntentDec
   if (ctx.gatheringRequirements && AFFIRM_START.test(text)) {
     return high('requirement_clarification', 'approval to start with the gathered requirements');
   }
+  // "Looks good" is the answer to "is this right?".
+  if (ctx.confirmingDesign && ((PLEASANTRY.test(text) && !/thank|cheers|bye|^no/i.test(text)) || /^(?:it|that|this|all|everything|looks?|sounds?)\b.{0,20}\b(?:good|great|perfect|right|correct|fine)\b[^?]*$/i.test(text))) {
+    return high('requirement_clarification', 'approves the design that was read');
+  }
   if (PLEASANTRY.test(text)) return high('greeting', 'pleasantry');
 
   const mentionsProject = new RegExp(`\\b${PROJECT_NOUN}\\b`, 'i').test(text);
@@ -164,6 +170,7 @@ export function decideIntent(prompt: string, ctx: IntentContext = {}): IntentDec
     if (createsProject || REQUIREMENT_SIGNAL.test(text) || COLOR_WORD.test(text) || IMPERATIVE_START.test(text)) {
       return high('requirement_clarification', 'adds requirements to the draft specification');
     }
+    if (ctx.confirmingDesign) return high('requirement_clarification', 'corrects the design that was read');
     return low('requirement_clarification', 'may answer the questions that were asked');
   }
 

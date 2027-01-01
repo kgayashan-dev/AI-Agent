@@ -5,7 +5,8 @@
  *
  *   node scripts/acceptance/run-scenario.mjs <scenario.json> <evidence-out.json> [--port 4343]
  *
- * A scenario is { name, mode, model, sessionId?, turns: [string | {prompt, cancelAfterMs}] }.
+ * A scenario is { name, mode, model, sessionId?, turns: [string | {prompt, cancelAfterMs, pictures}] }.
+ * `pictures` is a list of { file, description?, role? }; role "design" marks a design to follow.
  * Nothing here decides pass/fail on the model's word: files, ZIP entries and hashes are read
  * from disk after each turn.
  */
@@ -42,6 +43,12 @@ async function listFiles(root, prefix = '') {
 async function runTurn(sessionId, turn) {
   const prompt = typeof turn === 'string' ? turn : turn.prompt;
   const started = Date.now();
+  const pictures = [];
+  for (const { file, description = '', role } of turn.pictures ?? []) {
+    const sent = await fetch(`${API}/assets/pictures?${new URLSearchParams({ name: path.basename(file), description })}`, { method: 'POST', body: await fs.readFile(file) });
+    if (!sent.ok) throw new Error(`${file}: ${(await sent.json()).error}`);
+    pictures.push({ id: (await sent.json()).id, description, role });
+  }
   const res = await fetch(`${API}/agent/run`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -51,6 +58,7 @@ async function runTurn(sessionId, turn) {
       mode: scenario.mode || 'agent',
       model: scenario.model || 'auto',
       orchestrationStrategy: scenario.strategy || 'auto',
+      pictures,
     }),
   });
   const statuses = [];

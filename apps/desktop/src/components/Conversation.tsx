@@ -162,7 +162,7 @@ export function Conversation(p: ConversationProps) {
                         {m.pictures && (
                           <p className="ml-auto flex w-fit max-w-[85%] items-start gap-1.5 pt-1.5 text-xs text-faint">
                             <Image className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-                            {m.pictures.length} {m.pictures.length === 1 ? 'picture' : 'pictures'}: {m.pictures.map((a) => a.description || 'no description').join(', ')}
+                            {m.pictures.length} {m.pictures.length === 1 ? 'picture' : 'pictures'}: {m.pictures.map((a) => (a.role === 'design' ? 'design to follow' : a.description || 'no description')).join(', ')}
                           </p>
                         )}
                         {actions(m, b.index)}

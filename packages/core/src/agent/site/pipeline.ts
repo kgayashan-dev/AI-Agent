@@ -8,10 +8,11 @@ import { describeFinding, isSerious } from '../../browser/appearance.js';
 import { DeliverableScheduler, DeliverableTask, extractCode } from '../deliverableScheduler.js';
 import { extractColors, extractFeatures, extractPagesFromPrompt } from '../spec.js';
 import { checkSite, Defect, listProjectFiles } from './checks.js';
-import { planSite, referenceScript, SitePlan, ensureMenuScript } from './contract.js';
+import { FEATURE_CONTRACTS, planSite, referenceScript, SitePlan, ensureMenuScript } from './contract.js';
 import {
   addStylesPrompt, changeStylesPrompt, fixStylesPrompt, generateText, homePrompt, innerPagePrompt, jsPrompt, modifyPrompt, otherFilePrompt, repairPrompt, selectFilesPrompt, singleFilePrompt,
 } from './generate.js';
+import { inCurrency, renderDesignPage, writeContent } from './designPage.js';
 import { composePage, ensureNavigation, ImageNeed, localizeImages, normalizeCss, normalizeHtml, linkCallToAction } from './normalize.js';
 import { onlyPictures, pictureName, placePictures, usesPicture } from './pictures.js';
 import { arrangePages, isArtwork, onlyNewDesign, wantsNewDesign } from './redesign.js';
@@ -276,6 +277,10 @@ export class SitePipeline {
     }
     const current = await this.read(file);
     const texts = await this.readRequired();
+    const followed = this.followed();
+    if (followed && file === this.plan.pages[0]) return this.composeDesign(defects);
+    // Every behaviour of such a site has known-good code, so there is nothing left for a model to write.
+    if (followed && isJs(file) && spec.features.every((f) => FEATURE_CONTRACTS[f])) return this.designScript();
     const repairing = defects.length > 0 && current !== null && !lastTry;
     const home = texts.get(this.plan.pages[0]);
     const inner = isHtml(file) && file !== this.plan.pages[0] && Boolean(home) && !repairing;
@@ -303,6 +308,30 @@ export class SitePipeline {
     if (page && repairing) return kept.css ? putBaseStyle(code, kept.css) : code;
     if (page) return putBaseStyle(this.wishes().length > 0 ? code : trimPageStyles(code), buildStylesheet(this.plan.design));
     return code;
+  }
+
+  /** The first version of a site that follows a design. Later changes treat it like any other site. */
+  private followed(): boolean {
+    return Boolean(this.o.spec.design && !this.o.spec.design.built && !this.o.change);
+  }
+
+  private async composeDesign(defects: string[]): Promise<string | null> {
+    const { spec } = this.o;
+    const content = await writeContent(this.o.provider, this.o.settings, spec, this.plan, await this.offered(), defects, this.o.signal);
+    if ('problems' in content) {
+      this.o.onStatus('correcting', `Texts are missing: ${content.problems[0]}`);
+      return null;
+    }
+    const html = renderDesignPage(spec, this.plan, content.texts);
+    if (REDACTED.test(html)) return null;
+    if (!spec.singleFile) return html;
+    return putBaseStyle(html.replace('</body>', () => `<script>\n${this.designScript()}</script>\n</body>`), buildStylesheet(this.plan.design));
+  }
+
+  private designScript(): string {
+    const { features, design } = this.o.spec;
+    const forms = design!.sections.some((s) => s.layout === 'newsletter') && !features.includes('contact_form') ? ['contact_form' as const] : [];
+    return `${inCurrency(referenceScript(this.plan, [...features, ...forms]).trim(), design!)}\n`;
   }
 
   private wishes(): string[] {
@@ -657,7 +686,7 @@ export class SitePipeline {
       for (const p of local.copies) {
         if (!(await this.call('copy_asset', { sourcePath: p.source, destPath: p.file }, `Adding the picture ${p.file}`, p.file))) return false;
       }
-      body = ensureNavigation(local.html, file, this.plan);
+      body = ensureNavigation(local.html, file, this.plan, (file !== this.plan.pages[0] && (await this.read(this.plan.pages[0]))) || undefined);
       for (const need of local.needs) await this.writeImage(need);
     } else if (isCss(file)) body = normalizeCss(body, existing, this.plan.pages.length > 1);
     else if (file === this.plan.js) body = ensureMenuScript(body.trimEnd() + '\n', this.plan);
@@ -684,7 +713,8 @@ export class SitePipeline {
     for (const page of this.plan.pages) {
       const html = await this.read(page);
       if (html === null) continue;
-      const next = ensureNavigation(html, page, this.plan);
+      const home = page === this.plan.pages[0] ? html : await this.read(this.plan.pages[0]);
+      const next = ensureNavigation(html, page, this.plan, home ?? undefined);
       if (next !== html) await this.write(page, next);
     }
   }

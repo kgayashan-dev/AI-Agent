@@ -34,9 +34,10 @@ export function buildSiteReply(i: SiteReplyInput): string {
   const demo = spec.features.filter((f) => f === 'contact_form' || f === 'checkout');
   return [
     i.change ? `${result.filesWritten.length > 0 ? `I updated ${name}.` : `${name.replace(/^the/, 'The')} is up to date.`} ${result.changeEvidence?.detail ?? ''}`.trim().replace(/([^.])$/, '$1.') : app ? `I built ${spec.projectName ? name : 'the task list app'}.` : `I built ${name}: ${spec.requiredPages.map(pageTitle).join(', ')}.`,
+    spec.design && !i.change ? `It follows your picture: the same ${spec.design.sections.length} sections in the same order, its colours, and ${spec.design.serif ? 'headings with serifs' : 'plain headings'}. It is similar, not an exact copy.${spec.pictures?.length ? '' : ' The pictures are patterns. Send me your own, and I will put them in.'}` : '',
     `Tested in a real browser at desktop and phone size, all passing:\n${bullets([...(spec.requiredPages.length > 1 ? [`All ${spec.requiredPages.length} pages load without errors`] : ['The page loads without errors']), ...tested])}`,
     i.change && result.changeEvidence?.status === 'implemented' ? 'The existing features still pass their tests. Please look at the change itself: I can confirm that it was made, but not that it looks the way you pictured it.' : '',
-    spec.features.every((f) => f === 'interactive_elements') && result.browserQa?.checks.some((c) => c.id === 'buttons' && /^[1-9]/.test(c.detail)) ? 'The buttons react, but I did not check whether the results they give are correct. Please try that with your own values.' : '',
+    !spec.design && spec.features.every((f) => f === 'interactive_elements') && result.browserQa?.checks.some((c) => c.id === 'buttons' && /^[1-9]/.test(c.detail)) ? 'The buttons react, but I did not check whether the results they give are correct. Please try that with your own values.' : '',
     demo.length > 0 ? `${demo.length === 2 ? 'The contact form and checkout are demonstrations' : demo[0] === 'checkout' ? 'The checkout is a demonstration' : 'The contact form is a demonstration'}: nothing is sent or charged.` : '',
     chosen.length > 0 && !i.change ? `You had not specified everything, so I chose: ${chosen.join('; ')}.` : '',
     lookNote(result.browserQa?.appearance, spec.requiredPages.length),

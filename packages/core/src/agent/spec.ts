@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import { ProjectKind, ProjectSpecification, SiteFeature } from '../types.js';
+import { COLOR_ALT, colorHex, colourName } from './colours.js';
 import { isBareRequest, isGoAhead } from './intent.js';
+import { acceptsDesign, recolour } from './site/design.js';
 
-export { isBareRequest };
+export { colorHex, isBareRequest };
 
 /**
  * Builds the persistent project specification from the user's own words.
@@ -20,14 +22,6 @@ const PAGE_WORDS = [
 ];
 const PAGE_SET = new Set(PAGE_WORDS);
 
-const COLORS: Record<string, string> = {
-  maroon: '#800000', burgundy: '#800020', crimson: '#dc143c', red: '#c62828', pink: '#d81b60', coral: '#ff7f50', orange: '#ef6c00',
-  gold: '#d4af37', golden: '#d4af37', yellow: '#fbc02d', beige: '#f5f5dc', cream: '#fffdd0', ivory: '#fffff0', brown: '#6d4c41',
-  olive: '#808000', lime: '#7cb342', green: '#2e7d32', emerald: '#047857', teal: '#00796b', turquoise: '#1abc9c', cyan: '#0097a7',
-  blue: '#1565c0', navy: '#0b1f3a', indigo: '#3949ab', purple: '#6a1b9a', violet: '#7c3aed', magenta: '#c2185b', black: '#111111',
-  white: '#ffffff', grey: '#6b7280', gray: '#6b7280', silver: '#c0c0c0', charcoal: '#36454f', slate: '#475569', bronze: '#8c5a2b', lavender: '#b7a6e0', mustard: '#d4a017', terracotta: '#c4573a', khaki: '#b5a77a',
-};
-const COLOR_ALT = `(?:(?:dark|deep|light|pale|soft)[\\s-]+)?(?:${Object.keys(COLORS).join('|')})`;
 const STYLE_WORDS =
   /\b(minimal(?:ist|istic)?|modern|corporate|luxur(?:y|ious)|premium|elegant|professional|playful|vintage|retro|futuristic|clean|bold|dark\s+(?:mode|theme)|light\s+(?:mode|theme)|glassmorphism|gradient)\b/gi;
 
@@ -42,14 +36,6 @@ const FILE_RE = /(?<![\w/.-])(?:[\w-]+\/)*[\w.-]+\.(?:html?|css|jsx?|tsx?|mjs|cj
 const NOT_A_FILE = /^(?:node|next|vue|nest|express|three|d3|chart|alpine|asp)\.(?:js|ts)$/i;
 
 const uniq = (items: string[]): string[] => Array.from(new Set(items.map((s) => s.trim()).filter(Boolean)));
-
-export function colorHex(name: string): string | undefined {
-  const [, shade, base] = name.toLowerCase().match(/^(?:(dark|deep|light|pale|soft) )?(.+)$/) ?? [];
-  const hex = COLORS[base];
-  if (!hex || !shade) return hex;
-  const [towards, share] = shade === 'dark' ? [0, 0.4] : shade === 'deep' ? [0, 0.2] : [255, 0.6];
-  return '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - share) + towards * share).toString(16).padStart(2, '0')).join('');
-}
 
 function pageFile(name: string): string | null {
   const clean = name
@@ -230,6 +216,7 @@ export function mergeProjectSpecification(
   existing: ProjectSpecification | undefined,
   userPrompt: string,
   projectId?: string,
+  knownKind?: ProjectKind,
 ): ProjectSpecification {
   const now = new Date().toISOString();
   const text = userPrompt.trim();
@@ -239,7 +226,7 @@ export function mergeProjectSpecification(
   const prevKind: ProjectKind | undefined = existing?.kind;
   const looksWeb = WEB.test(text) || WEB_SINHALA.test(text) || explicitFiles.some((f) => /\.html?$/i.test(f));
   const kind: ProjectKind =
-    prevKind ?? (looksWeb && !(OTHER_STACK.test(text) && !/\bhtml\b/i.test(text)) ? 'website' : looksWeb || !OTHER_STACK.test(text) && /\b(page|to-?do|calculator|game|store|shop|portfolio)\b/i.test(text) && explicitFiles.every((f) => /\.(?:html?|css|js)$/i.test(f)) ? 'website' : 'software');
+    prevKind ?? knownKind ?? (looksWeb && !(OTHER_STACK.test(text) && !/\bhtml\b/i.test(text)) ? 'website' : looksWeb || !OTHER_STACK.test(text) && /\b(page|to-?do|calculator|game|store|shop|portfolio)\b/i.test(text) && explicitFiles.every((f) => /\.(?:html?|css|js)$/i.test(f)) ? 'website' : 'software');
 
   const spec: ProjectSpecification = existing
     ? structuredClone(existing)
@@ -290,7 +277,14 @@ export function mergeProjectSpecification(
 
   // "Olive Court" and "Blue Lagoon" are names, not colour schemes.
   const colors = extractColors(spec.projectName ? text.replaceAll(spec.projectName, ' ') : text);
-  if (colors.length > 0 && colors.join() !== spec.colors.join()) {
+  if (spec.design) {
+    // A followed design knows which colour is for what, so "green buttons" changes only the buttons.
+    const changes = recolour(spec.design, spec.projectName ? text.replaceAll(spec.projectName, ' ') : text);
+    if (changes.length > 0) {
+      spec.colors = uniq([spec.design.colours.main, spec.design.colours.button, spec.design.colours.page]);
+      summary.push(...changes);
+    }
+  } else if (colors.length > 0 && colors.join() !== spec.colors.join()) {
     const additive = spec.colors.length > 0 && /\b(also|add|as\s+well|accent)\b/i.test(text) && !/\b(change|replace|instead|switch)\b/i.test(text);
     // "change red to navy" and "navy instead of red" both mention the colour that is going away.
     const dropped = Array.from(
@@ -357,7 +351,7 @@ export function mergeProjectSpecification(
   spec.requiredAssets = uniq([...spec.requiredAssets, ...explicitAssets]);
   spec.requiredFiles = deriveFiles(spec, spec.kind === 'website' ? explicitText : [...explicitText, ...explicitAssets]);
 
-  if (text && !(gathering && isGoAhead(text) && text.length < 30)) spec.statements = [...spec.statements, text];
+  if (text && !(gathering && (isGoAhead(text) || (spec.design && acceptsDesign(text))) && text.length < 30)) spec.statements = [...spec.statements, text];
   if (existing) spec.changes = [...spec.changes, { at: now, message: text, summary }];
   spec.objective = describeObjective(spec);
   spec.functionalRequirements = describeFunctional(spec);
@@ -375,7 +369,8 @@ export function mergeProjectSpecification(
 function describeObjective(spec: ProjectSpecification): string {
   const first = spec.statements[0] || spec.objective;
   if (spec.kind !== 'website') return first;
-  const bare = isBareRequest(first);
+  // "Build it like this picture" says nothing about the site; what was read from the picture does.
+  const bare = isBareRequest(first) || Boolean(spec.design);
   if (!bare) return first;
   return [`Website${spec.projectName ? ` "${spec.projectName}"` : ''}`, spec.purpose ? `for: ${spec.purpose}` : ''].filter(Boolean).join(' ');
 }
@@ -404,7 +399,7 @@ function describeAcceptance(spec: ProjectSpecification): string[] {
     'Every page loads without script errors, broken images or empty sections',
     ...(spec.requiredPages.length > 1 ? ['Navigation reaches every page from every page'] : []),
     ...spec.features.map((f) => FEATURE_TEXT[f]),
-    ...(spec.colors.length > 0 ? [`The palette is visible in the rendered pages: ${spec.colors.join(', ')}`] : []),
+    ...(spec.colors.length > 0 ? [`The palette is visible in the rendered pages: ${spec.colors.map(colourName).join(', ')}`] : []),
   ];
 }
 
@@ -423,6 +418,8 @@ function missingInformation(spec: ProjectSpecification): string[] {
  */
 export function isSpecificationReady(spec: ProjectSpecification, latest: string): boolean {
   if (spec.kind !== 'website') return !isBareRequest(latest) || spec.requiredFiles.length > 0;
+  // What was read from a picture is shown first. Only the user can say that it is right.
+  if (spec.design) return spec.clarificationRounds > 0 && acceptsDesign(latest);
   if (spec.statements.every(isBareRequest) && !isGoAhead(latest)) return false;
   if (isGoAhead(latest) && spec.clarificationRounds > 0) return true;
   if (spec.singleFile || /\bhtml\b/i.test(latest) || spec.wantsZip) return true;
@@ -441,8 +438,8 @@ export function applyDefaults(spec: ProjectSpecification): ProjectSpecification 
     const chosen: string[] = [];
     if (next.requiredPages.length === 0) {
       const oneView = next.singleFile || next.features.includes('todo_list') || (!next.purpose && next.statements.some((s) => /\bhtml\b|\bapp\b/i.test(s)));
-      next.requiredPages = oneView || next.features.includes('shopping_cart') ? ['index.html'] : ['index.html', 'about.html', 'services.html', 'contact.html'];
-      chosen.push(`pages: ${next.requiredPages.join(', ')}`);
+      next.requiredPages = oneView || next.design || next.features.includes('shopping_cart') ? ['index.html'] : ['index.html', 'about.html', 'services.html', 'contact.html'];
+      if (!next.design) chosen.push(`pages: ${next.requiredPages.join(', ')}`);
     }
     if (next.requiredPages.includes('contact.html') && !next.features.includes('contact_form') && !next.changes.some((c) => c.summary.some((s) => /removed features:.*contact/.test(s)))) {
       next.features.push('contact_form');
@@ -501,7 +498,7 @@ export function buildSpecContextSummary(spec: ProjectSpecification): string {
     spec.purpose ? `Purpose: ${spec.purpose}` : '',
     spec.requiredPages.length > 0 ? `Pages: ${spec.requiredPages.map((p) => `${pageTitle(p)} (${p})`).join(', ')}` : '',
     spec.requiredFiles.length > 0 ? `Files: ${spec.requiredFiles.join(', ')}` : '',
-    spec.colors.length > 0 ? `Colours: ${spec.colors.map((c) => (colorHex(c) ? `${c} (${colorHex(c)})` : c)).join(', ')}` : '',
+    spec.colors.length > 0 ? `Colours: ${spec.colors.map((c) => (colorHex(c) && !c.startsWith('#') ? `${c} (${colorHex(c)})` : colourName(c))).join(', ')}` : '',
     spec.visualDesignPreferences.length > 0 ? `Style: ${spec.visualDesignPreferences.join(', ')}` : '',
     spec.functionalRequirements.length > 0 ? `Required behaviour:\n${spec.functionalRequirements.map((r) => `- ${r}`).join('\n')}` : '',
     spec.statements.length > 0

@@ -23,6 +23,8 @@ import { attachProject, ProjectRegistry, resolveActiveProject } from './projects
 import { evaluateRequirements, RequirementMatrix } from './requirements.js';
 import { buildSiteReply, buildSoftwareReply } from './report.js';
 import { listProjectFiles } from './site/checks.js';
+import { correctDesign, describeDesign, findSeeingModel, followDesign, readDesign } from './site/design.js';
+import { measurePicture } from '../browser/picture.js';
 import { addPictures } from './site/pictures.js';
 import { SitePipeline } from './site/pipeline.js';
 import { runToolLoop } from './toolLoop.js';
@@ -35,7 +37,7 @@ export interface OrchestratorRunOptions {
   settings: InferenceSettings;
   manualModel?: string;
   /** Pictures the user added to this message, already in the local library. */
-  pictures?: Array<{ id: string; source: string; description: string }>;
+  pictures?: Array<{ id: string; source: string; description: string; role?: 'design' }>;
   maxSteps?: number;
   requestApproval: (req: Omit<ApprovalRequest, 'id' | 'timestamp'>) => Promise<ApprovalDecision>;
   onEvent: (event: AgentEvent) => void;
@@ -141,7 +143,7 @@ export class AgentOrchestrator {
     const { session } = opts;
     // Saved first, so the request survives a crash or a cancelled run.
     session.messages.push({ id: `msg_${crypto.randomUUID()}`, role: 'user', content: opts.userPrompt, timestamp: new Date().toISOString(),
-      ...(opts.pictures?.length ? { pictures: opts.pictures.map(({ id, description }) => ({ id, description })) } : {}) });
+      ...(opts.pictures?.length ? { pictures: opts.pictures.map(({ id, description, role }) => ({ id, description, ...(role ? { role } : {}) })) } : {}) });
     await this.memory.saveSession(session);
 
     const ctx = await this.prepare(opts, emit);
@@ -214,6 +216,7 @@ export class AgentOrchestrator {
     const intentCtx: IntentContext = {
       hasActiveProject: Boolean(record),
       gatheringRequirements: Boolean(session.projectSpec && !session.projectSpec.projectId),
+      confirmingDesign: Boolean(session.projectSpec?.design && !session.projectSpec.projectId),
       hasUnfinishedTask: Boolean(lastTask && UNFINISHED.has(lastTask.status)),
       hasOpenRepository: openRepository,
     };
@@ -228,7 +231,8 @@ export class AgentOrchestrator {
       });
 
     let decision = decideIntent(userPrompt, intentCtx);
-    if (opts.pictures?.length && (CONVERSATIONAL_INTENTS.has(decision.intent) || worthAskingModel(userPrompt, decision)) && !asksAboutPicture(userPrompt)) {
+    if (opts.pictures?.some((p) => p.role === 'design')) decision = { intent: 'new_project_creation', confidence: 'high', reason: 'shows a design to follow' };
+    else if (opts.pictures?.length && (CONVERSATIONAL_INTENTS.has(decision.intent) || worthAskingModel(userPrompt, decision)) && !asksAboutPicture(userPrompt)) {
       // "Here are the photos" is work when there is a website to put them on.
       if (record?.spec?.kind === 'website') decision = { intent: 'existing_project_modification', confidence: 'high', reason: 'adds pictures to the active website' };
       else if (intentCtx.gatheringRequirements) decision = { intent: 'requirement_clarification', confidence: 'high', reason: 'adds pictures to the planned website' };
@@ -264,9 +268,10 @@ export class AgentOrchestrator {
 
   private async dispatch(ctx: RunContext): Promise<Outcome> {
     const { intent, session, project } = ctx;
+    if (ctx.opts.pictures?.some((p) => p.role === 'design')) return this.readDesignPicture(ctx);
     const buildsSite = intent === 'new_project_creation' || intent === 'requirement_clarification' || (project?.spec?.kind === 'website' && !CONVERSATIONAL_INTENTS.has(intent));
     if (ctx.opts.pictures?.length && !buildsSite) {
-      return { reply: 'I can put your pictures on a website, but I cannot look at them or use them for anything else yet. Describe the website you want and add them again, and I will use them there.' };
+      return { reply: 'I can put your pictures on a website, but I cannot look at them or use them for anything else yet. Describe the website you want and add them again, and I will use them there. To have a website built like a picture, choose “Design to follow” for it.' };
     }
     if (CONVERSATIONAL_INTENTS.has(intent) || ctx.opts.mode === 'chat') {
       if (ctx.opts.mode === 'chat' && !CONVERSATIONAL_INTENTS.has(intent)) this.suggestAgentMode(ctx);
@@ -336,6 +341,42 @@ export class AgentOrchestrator {
     return text;
   }
 
+  // ---- a design to follow ---------------------------------------------------------------------
+
+  /** Reads the picture and shows what was understood. Nothing is built before the user agrees. */
+  private async readDesignPicture(ctx: RunContext): Promise<Outcome> {
+    const { session, opts, provider } = ctx;
+    const [picture, ...more] = opts.pictures!.filter((p) => p.role === 'design');
+    const installed = (await provider.listModels().catch(() => [])).filter((m) => !m.remote).map((m) => m.name);
+    const model = await findSeeingModel(provider, installed, opts.manualModel);
+    if (!model) {
+      return { reply: 'I cannot read your design yet: none of the models installed on this computer can look at pictures. `qwen3.5:9b` (about 8 GB) works well for this, and `gemma3:4b` is smaller but less exact. After installing one of them, send the picture again. You can also describe the page in words, and I will build it from that.' };
+    }
+    ctx.emit('status', { phase: 'planning', message: `Reading your design with ${model}. This can take a minute or two` });
+    const measured = await measurePicture(picture.source);
+    const settings = buildInferenceSettings('coding', model, opts.settings.backend, { temperature: 0, contextWindow: 8192, maxTokens: 2500, think: false, threads: opts.settings.threads, gpuLayers: opts.settings.gpuLayers });
+    const design = await readDesign(provider, settings, measured, opts.signal);
+    if (!design) return { reply: 'I could not find a page design in this picture. A screenshot or a mock-up of one whole page works best. If the picture belongs on the website itself, send it again as a picture for the site.' };
+
+    // A design starts a project of its own. One that is open stays on disk as it is.
+    const gathering = session.projectSpec && !session.projectSpec.projectId && session.projectSpec.kind === 'website' ? session.projectSpec : undefined;
+    const draft = mergeProjectSpecification(gathering && { ...gathering, design: undefined, colors: [] }, opts.userPrompt, undefined, 'website');
+    followDesign(draft, design, opts.userPrompt);
+    draft.conversationId = session.id;
+    addPictures(draft, opts.pictures!.filter((p) => p.role !== 'design'));
+    draft.clarificationRounds++;
+    draft.implementationState = 'awaiting_clarification';
+    this.keepDraft(session, draft);
+    return {
+      reply: [
+        describeDesign(draft),
+        more.length > 0 ? 'I follow one design at a time, so I used only the first picture.' : '',
+        ctx.project ? 'This will be a new project. The one you had open stays as it is.' : '',
+      ].filter(Boolean).join('\n\n'),
+      taskStatus: 'awaiting_clarification',
+    };
+  }
+
   // ---- requirements ---------------------------------------------------------------------------
 
   private async gatherOrBuild(ctx: RunContext): Promise<Outcome> {
@@ -345,11 +386,14 @@ export class AgentOrchestrator {
     let draft = mergeProjectSpecification(restart ? undefined : gathering, opts.userPrompt);
     draft.conversationId = session.id;
     addPictures(draft, opts.pictures ?? []);
+    const corrected = draft.design && !restart ? correctDesign(draft, opts.userPrompt) : undefined;
 
-    if (!isSpecificationReady(draft, opts.userPrompt)) {
+    // "Yes, but ..." with a part that was not understood is not a go-ahead yet.
+    if (!isSpecificationReady(draft, opts.userPrompt) || corrected?.missed.length) {
       draft.clarificationRounds++;
       draft.implementationState = 'awaiting_clarification';
       this.keepDraft(session, draft);
+      if (draft.design) return { reply: describeDesign(draft, corrected), taskStatus: 'awaiting_clarification' };
       if (ctx.routing.detectedLanguage !== 'english') {
         return {
           ...(await this.converse(ctx, `The user wants a website. Known so far: ${buildSpecContextSummary(draft)}\nIn the user's own language, briefly confirm that you can build it and ask only for what is missing: ${draft.outstandingClarifications.join(', ') || 'features'}. Say they can also ask you to go ahead with sensible defaults. Do not write code.`)),
@@ -522,6 +566,8 @@ export class AgentOrchestrator {
       project.spec = change.previousSpec;
       attachProject(ctx.session, project);
     }
+    // From here on the site is the user's to change, also away from the design.
+    if (verified && !change && spec.design) spec.design.built = true;
     project.fileManifest = await listProjectFiles(project.projectDir);
     if (verified) project.lastVerifiedAt = new Date().toISOString();
     Object.assign(task, {

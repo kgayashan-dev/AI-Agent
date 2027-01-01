@@ -1,5 +1,5 @@
 // Opens the real Electron app on its own port and data folder and takes screenshots.
-// Usage: node scripts/acceptance/desktop-check.mjs <outDir> [--session ID] [--say TEXT] [--picture FILE=DESCRIPTION]... [--port N]
+// Usage: node scripts/acceptance/desktop-check.mjs <outDir> [--session ID] [--say TEXT] [--picture FILE=DESCRIPTION]... [--design FILE] [--then TEXT]... [--port N]
 import { createRequire } from 'node:module';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -53,12 +53,27 @@ try {
       for (const [i, [, text]] of pictures.entries()) if (text !== undefined) await page.getByLabel(`What picture ${i + 1} shows`).fill(text);
     }
     await page.locator('#composer').fill(say);
-    if (pictures.length > 0) await page.screenshot({ path: path.join(outDir, 'desktop-pictures.png') });
+    const design = args[args.indexOf('--design') + 1];
+    if (args.includes('--design')) {
+      await page.locator('input[type=file]').setInputFiles(design);
+      const use = page.getByLabel(`Use of picture ${pictures.length + 1}`);
+      console.log('Chosen by the window before the user did anything:', await use.inputValue());
+      await use.selectOption('design');
+    }
+    if (pictures.length > 0 || args.includes('--design')) await page.screenshot({ path: path.join(outDir, 'desktop-pictures.png') });
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await page.waitForTimeout(500);
     await page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'detached', timeout: 15 * 60_000 });
     await page.waitForTimeout(800);
     await page.screenshot({ path: path.join(outDir, 'desktop-reply.png') });
+    for (const [i, next] of args.flatMap((a, n) => (args[n - 1] === '--then' ? [a] : [])).entries()) {
+      await page.locator('#composer').fill(next);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await page.waitForTimeout(500);
+      await page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'detached', timeout: 15 * 60_000 });
+      await page.waitForTimeout(800);
+      await page.screenshot({ path: path.join(outDir, `desktop-reply-${i + 2}.png`) });
+    }
   }
   console.log(JSON.stringify({ bridge, problems, chat: (await page.getByRole('region', { name: 'Conversation', exact: true }).innerText()).slice(-1500) }, null, 2));
 } finally {

@@ -51,20 +51,22 @@ export function siteModel(overrides: (prompt: string, messages: ChatMessage[]) =
 export interface Harness {
   root: string;
   prompts: string[];
+  /** Which model was asked, and how many pictures it was given. */
+  calls: Array<{ model: string; images: number; format?: string }>;
   session: SessionState;
   memory: MemoryStore;
   artifacts: ArtifactManager;
   projects: ProjectRegistry;
   events: AgentEvent[];
   approvals: string[];
-  say: (prompt: string, o?: { mode?: OperatingMode; signal?: AbortSignal; session?: SessionState; pictures?: Array<{ id: string; source: string; description: string }> }) => Promise<OrchestratorResult>;
+  say: (prompt: string, o?: { mode?: OperatingMode; signal?: AbortSignal; session?: SessionState; pictures?: Array<{ id: string; source: string; description: string; role?: 'design' }> }) => Promise<OrchestratorResult>;
   restart: (reply?: Reply) => Promise<Harness>;
 }
 
 export const roots: string[] = [];
 after(() => Promise.all(roots.map((r) => fs.rm(r, { recursive: true, force: true }))));
 
-export async function harness(reply: Reply, existing?: { root: string; sessionId: string; workspace?: string }, browserQa?: typeof runWebsiteBrowserQa): Promise<Harness> {
+export async function harness(reply: Reply, existing?: { root: string; sessionId: string; workspace?: string }, browserQa?: typeof runWebsiteBrowserQa, seeing = ['gemma3:4b', 'big-eyes:cloud']): Promise<Harness> {
   const root = existing?.root ?? (await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'nexora-acc-')));
   if (!existing) roots.push(root);
   const workspace = existing?.workspace ?? path.resolve(process.cwd(), '../..');
@@ -78,13 +80,17 @@ export async function harness(reply: Reply, existing?: { root: string; sessionId
   registerBuiltinTools(broker, undefined, artifacts);
   registerAssetTools(broker, new AssetManager(cfg.outputRootDir));
   const prompts: string[] = [];
+  const calls: Harness['calls'] = [];
   const provider: ModelProvider = {
     backend: 'ollama', endpoint: 'http://127.0.0.1:11434', isAvailable: async () => true, embed: async () => [],
-    listModels: async () => ['qwen2.5-coder:7b', 'gemma3:4b'].map((name) => ({ name, backend: 'ollama' as const })),
-    async *chatStream(messages, _tools, _settings, signal) {
+    listModels: async () => ['qwen2.5-coder:7b', 'gemma3:4b', 'big-eyes:cloud'].map((name) => ({ name, backend: 'ollama' as const, remote: name.endsWith('cloud') })),
+    // The remote model can see as well. It must never be asked.
+    canSee: async (name) => seeing.includes(name),
+    async *chatStream(messages, _tools, settings, signal) {
       signal?.throwIfAborted();
       const prompt = messages.at(-1)!.content;
       prompts.push(prompt);
+      calls.push({ model: settings.model, images: messages.at(-1)!.images?.length ?? 0, format: settings.format });
       const r = typeof reply === 'string' ? reply : reply(prompt, messages);
       if (typeof r === 'string') yield { type: 'text', text: r };
       else yield* r;
@@ -97,7 +103,7 @@ export async function harness(reply: Reply, existing?: { root: string; sessionId
   const orchestrator = new AgentOrchestrator(cfg, models, broker, memory, indexer, artifacts, browserQa);
   const session = existing ? (await memory.getSession(existing.sessionId))! : await memory.createSession(workspace);
   const h: Harness = {
-    root, prompts, session, memory, artifacts, projects: new ProjectRegistry(cfg.outputRootDir), events: [], approvals: [],
+    root, prompts, calls, session, memory, artifacts, projects: new ProjectRegistry(cfg.outputRootDir), events: [], approvals: [],
     say: async (prompt, o = {}) => {
       h.events = [];
       return orchestrator.run({

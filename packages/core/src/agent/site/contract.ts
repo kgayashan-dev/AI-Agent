@@ -1,5 +1,6 @@
 import { ProjectSpecification, SiteFeature } from '../../types.js';
-import { colorHex, pageTitle } from '../spec.js';
+import { colorHex, colourName } from '../colours.js';
+import { pageTitle } from '../spec.js';
 import { DesignTokens, designTokens } from './stylesheet.js';
 
 /**
@@ -37,7 +38,7 @@ export const FEATURE_CONTRACTS: Partial<Record<SiteFeature, FeatureContract>> = 
     if (fields.some((el) => !el.value.trim() && (el.required || /name|email|message/i.test(el.name + el.id)))) return show('Please fill in every required field.', false);
     if (fields.some((el) => el.type === 'email' && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(el.value.trim()))) return show('Please enter a valid email address.', false);
     form.reset();
-    show('Thank you. Your message has been received.', true);
+    show(form.dataset.thanks || 'Thank you. Your message has been received.', true);
   });
 });`,
   },
@@ -169,7 +170,7 @@ if (menuToggle && siteNav) {
 
 /** Adds the menu behaviour to a script that leaves it out. Scoped, so it cannot clash with other names. */
 export function ensureMenuScript(js: string, plan: SitePlan): string {
-  if (plan.pages.length < 2 || js.includes('menu-toggle')) return js;
+  if (!plan.menu || js.includes('menu-toggle')) return js;
   return `${js.trimEnd()}\n\n(() => {\n${NAV_TOGGLE_JS.split('\n').map((l) => `  ${l}`).join('\n')}\n})();\n`;
 }
 
@@ -186,6 +187,10 @@ export interface SitePlan {
   /** Everything the user wrote about the project, in lower case. */
   requested: string;
   otherFiles: string[];
+  /** The header has a menu that closes on a phone. */
+  menu: boolean;
+  /** The menu also leads to sections of the home page, as in the design the site follows. */
+  sectionLinks: boolean;
 }
 
 export function planSite(spec: ProjectSpecification): SitePlan {
@@ -195,7 +200,7 @@ export function planSite(spec: ProjectSpecification): SitePlan {
   for (const f of spec.features) {
     owner[f] = f === 'contact_form' ? pick(/contact|book|reserv|register|enquir/i) : /product|cart|checkout|filter/.test(f) ? pick(/product|shop|store|collection|menu/i) : pages[0];
   }
-  const palette = spec.colors.map((name) => ({ name, hex: colorHex(name) ?? '' })).filter((c) => c.hex);
+  const palette = spec.colors.map((name) => ({ name: colourName(name), hex: colorHex(name) ?? '' })).filter((c) => c.hex);
   const siteName = spec.projectName || defaultName(spec);
   const requested = spec.statements.join(' ').toLowerCase();
   return {
@@ -205,9 +210,11 @@ export function planSite(spec: ProjectSpecification): SitePlan {
     owner,
     palette,
     siteName,
-    design: designTokens({ palette, siteName, requested, purpose: spec.purpose || (spec.features.includes('todo_list') ? 'app' : spec.objective), preferences: spec.visualDesignPreferences }),
+    design: designTokens({ palette, siteName, requested, purpose: spec.purpose || (spec.features.includes('todo_list') ? 'app' : spec.objective), preferences: spec.visualDesignPreferences, look: spec.design && { ...spec.design.colours, bar: spec.design.bar, serif: spec.design.serif, square: spec.design.square } }),
     requested,
     otherFiles: spec.requiredFiles.filter((f) => !/\.(?:html?|css|js|svg|png|jpe?g|webp)$/i.test(f)),
+    menu: pages.length > 1 || Boolean(spec.design?.navigation.length || (spec.design && spec.features.includes('shopping_cart'))),
+    sectionLinks: Boolean(spec.design),
   };
 }
 
@@ -225,16 +232,18 @@ export function requiredIds(plan: SitePlan, page: string): string[] {
   return featuresOn(plan, page).flatMap((f) => FEATURE_CONTRACTS[f]?.ids ?? []);
 }
 
-export function navMarkup(plan: SitePlan, active: string): string {
+/** Links to every page. `sections` are links to parts of the home page; they follow the link to it. */
+export function navMarkup(plan: SitePlan, active: string, sections: string[] = []): string {
   if (plan.pages.length < 2) return '';
-  return plan.pages.map((p) => `<a href="${p}"${p === active ? ' aria-current="page"' : ''}>${pageTitle(p)}</a>`).join('\n        ');
+  const [home, ...others] = plan.pages.map((p) => `<a href="${p}"${p === active ? ' aria-current="page"' : ''}>${pageTitle(p)}</a>`);
+  return [home, ...sections, ...others].join('\n        ');
 }
 
 /** Reference code for the behaviours this site needs, in dependency order. */
 export function referenceScript(plan: SitePlan, features: SiteFeature[]): string {
   const order: SiteFeature[] = ['category_filter', 'shopping_cart', 'checkout', 'contact_form', 'todo_list'];
   return [
-    plan.pages.length > 1 ? NAV_TOGGLE_JS : '',
+    plan.menu ? NAV_TOGGLE_JS : '',
     ...order.filter((f) => features.includes(f)).map((f) => FEATURE_CONTRACTS[f]?.js ?? ''),
   ].filter(Boolean).join('\n\n');
 }

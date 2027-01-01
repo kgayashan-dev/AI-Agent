@@ -168,5 +168,8 @@ describe('pictures added in the window', () => {
     assert.match(done.find((e) => e.type === 'complete').payload.reply, /cannot look at them/);
     const session = JSON.parse((await request('GET', `/api/v1/sessions/${done.find((e) => e.payload?.sessionId).payload.sessionId}`)).body);
     assert.deepEqual(session.messages[0].pictures, [{ id, description: 'our terrace' }]);
+    // An unknown use is not stored. Only "design" has a meaning.
+    const other = events((await run([{ id, description: 'our terrace', role: '<b>admin</b>' }])).body);
+    assert.match(other.find((e) => e.type === 'complete').payload.reply, /cannot look at them/);
   });
 });
