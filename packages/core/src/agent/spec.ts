@@ -25,7 +25,7 @@ const COLORS: Record<string, string> = {
   gold: '#d4af37', golden: '#d4af37', yellow: '#fbc02d', beige: '#f5f5dc', cream: '#fffdd0', ivory: '#fffff0', brown: '#6d4c41',
   olive: '#808000', lime: '#7cb342', green: '#2e7d32', emerald: '#047857', teal: '#00796b', turquoise: '#1abc9c', cyan: '#0097a7',
   blue: '#1565c0', navy: '#0b1f3a', indigo: '#3949ab', purple: '#6a1b9a', violet: '#7c3aed', magenta: '#c2185b', black: '#111111',
-  white: '#ffffff', grey: '#6b7280', gray: '#6b7280', silver: '#c0c0c0',
+  white: '#ffffff', grey: '#6b7280', gray: '#6b7280', silver: '#c0c0c0', charcoal: '#36454f', slate: '#475569', bronze: '#8c5a2b', lavender: '#b7a6e0', mustard: '#d4a017', terracotta: '#c4573a', khaki: '#b5a77a',
 };
 const COLOR_ALT = `(?:(?:dark|deep|light|pale|soft)[\\s-]+)?(?:${Object.keys(COLORS).join('|')})`;
 const STYLE_WORDS =

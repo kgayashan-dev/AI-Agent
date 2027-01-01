@@ -120,7 +120,8 @@ export const APPEARANCE_SCRIPT = `
       if (columns > 2 && items.length > columns && items.length % columns !== 0 && items.length % (columns - 1) === 0) note('uneven_grid', items.length + ' items in ' + columns + ' columns');
     }
   }
-  const h1 = Array.from(document.querySelectorAll('h1')).find(visible);
+  // A site name in the header may be a heading too, but it is not the heading of the page.
+  const h1 = Array.from(document.querySelectorAll('h1')).find((el) => visible(el) && !el.closest('header:has(nav)'));
   const p = texts.find((el) => el.tagName === 'P' && el.closest('main'));
   if (h1 && p && parseFloat(getComputedStyle(h1).fontSize) < 1.35 * parseFloat(getComputedStyle(p).fontSize)) note('flat_heading', name(h1));
   return Object.entries(found).map(([kind, items]) => ({ kind, items: [...items] }));

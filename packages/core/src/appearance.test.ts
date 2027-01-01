@@ -9,11 +9,11 @@ import { harness, ownBox, para, png, read, roots, siteModel } from './testing/ha
 const BUILD = 'Create a business website in maroon and white with Home, About, Services and Contact pages and a contact form, as a ZIP.';
 
 describe('how pages look', () => {
-  const site = async (body: string, css = '') => {
+  const site = async (body: string, css = '', header = '') => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'nexora-look-'));
     roots.push(root);
     await fs.writeFile(path.join(root, 'photo.png'), png(200, 100));
-    await fs.writeFile(path.join(root, 'index.html'), `<!DOCTYPE html><html><head><title>T</title><style>body{margin:0;font:16px/1.5 sans-serif;color:#222}main{padding:20px}button{font:inherit;padding:10px 20px;background:#036;color:#fff;border:0}h1{font-size:40px}${css}</style></head><body><main><h1>Title</h1><p>${para}</p>${body}</main></body></html>`);
+    await fs.writeFile(path.join(root, 'index.html'), `<!DOCTYPE html><html><head><title>T</title><style>body{margin:0;font:16px/1.5 sans-serif;color:#222}main{padding:20px}button{font:inherit;padding:10px 20px;background:#036;color:#fff;border:0}h1{font-size:40px}${css}</style></head><body>${header}<main><h1>Title</h1><p>${para}</p>${body}</main></body></html>`);
     const report = await runWebsiteBrowserQa(root, undefined, { pages: ['index.html'] });
     return { kinds: [...new Set(report.appearance?.map((f) => f.kind))].sort(), report };
   };
@@ -34,6 +34,8 @@ describe('how pages look', () => {
     ];
     const seen = await Promise.all(cases.map(([body, css]) => site(body, css)));
     cases.forEach(([body, css, expected], i) => assert.deepEqual(seen[i].kinds, expected, body || css));
+    const named = await site('', '', '<header><h1 style="font-size:20px">Site name</h1><nav><a href="index.html">Home</a></nav></header>');
+    assert.ok(!named.kinds.includes('flat_heading'), 'a site name in the header is not the heading of the page');
     assert.equal(seen[2].report.checks.find((c) => c.id === 'readable_text')?.status, 'passed', 'a remark about the look is no failed test');
   });
 
@@ -61,5 +63,14 @@ describe('how pages look', () => {
     assert.equal(h.prompts.filter((p) => p.startsWith('Fix style.css')).length, 1);
     assert.match(await read(h, 'style.css'), /font-size: 9px/);
     assert.match(r.reply, /may look wrong:\n- about\.html: text is smaller than 12 pixels/);
+    // The stored picture shows the version that was kept, not the rejected attempt.
+    const project = h.session.activeProjectRoot!;
+    const qa = path.join(project, '.nexora-exports', 'qa');
+    const [run, ...others] = await fs.readdir(qa);
+    assert.deepEqual(others, []);
+    const again = await fs.mkdtemp(path.join(os.tmpdir(), 'nexora-shot-'));
+    roots.push(again);
+    await runWebsiteBrowserQa(project, again, { pages: ['about.html'] });
+    assert.ok((await fs.readFile(path.join(qa, run, 'about-desktop.png'))).equals(await fs.readFile(path.join(again, 'about-desktop.png'))));
   });
 });
