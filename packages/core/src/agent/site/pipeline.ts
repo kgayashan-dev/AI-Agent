@@ -1,9 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { InferenceSettings, ProjectSpecification, TaskStatus, ToolCall, ToolExecutionContext, ToolResult } from '../../types.js';
+import { InferenceSettings, ProjectPicture, ProjectSpecification, TaskStatus, ToolCall, ToolExecutionContext, ToolResult } from '../../types.js';
 import type { ModelProvider } from '../../models/provider.js';
 import type { ExecutionBroker } from '../../tools/registry.js';
 import { BrowserQaReport, QaCheck, runWebsiteBrowserQa } from '../../browser/qa.js';
+import { describeFinding, isSerious } from '../../browser/appearance.js';
 import { DeliverableScheduler, DeliverableTask, extractCode } from '../deliverableScheduler.js';
 import { extractColors, extractFeatures, extractPagesFromPrompt } from '../spec.js';
 import { checkSite, Defect, listProjectFiles } from './checks.js';
@@ -12,6 +13,7 @@ import {
   addStylesPrompt, changeStylesPrompt, fixStylesPrompt, generateText, homePrompt, innerPagePrompt, jsPrompt, modifyPrompt, otherFilePrompt, repairPrompt, selectFilesPrompt, singleFilePrompt,
 } from './generate.js';
 import { composePage, ensureNavigation, ImageNeed, localizeImages, normalizeCss, normalizeHtml, linkCallToAction } from './normalize.js';
+import { onlyPictures, pictureName, placePictures, usesPicture } from './pictures.js';
 import { acceptRules, applyTokens, artPalette, buildStylesheet, freeIds, joinStylesheet, putBaseStyle, splitStylesheet, takeBaseStyle, trimPageStyles, uncoveredClasses } from './stylesheet.js';
 
 export interface SitePipelineOptions {
@@ -39,6 +41,8 @@ export interface SitePipelineResult {
   standardFiles: string[];
   /** Filler text that a changed project already contained. */
   existingFiller: string[];
+  /** The user's pictures: what the pages show, and what found no place. */
+  pictures: { shown: string[]; unused: string[] };
   verified: boolean;
   defects: Defect[];
   browserQa?: BrowserQaReport;
@@ -73,6 +77,9 @@ export class SitePipeline {
   /** The requested colours are in place, without a model call. */
   private recolouredSite = false;
   private readonly knownFiller = new Set<string>();
+  /** Pictures that are still in the library, and those added with this request. */
+  private pictures: ProjectPicture[] = [];
+  private fresh: ProjectPicture[] = [];
 
   constructor(private readonly o: SitePipelineOptions) {
     this.plan = planSite(o.spec);
@@ -85,12 +92,13 @@ export class SitePipeline {
     this.scheduler.syncCompletedFiles(existing);
     for (const t of this.scheduler.getAllTasks()) t.attempts = 3;
     const result = await this.verifyAndRepair();
-    return { ...result, filesWritten: [], scheduler: this.scheduler, restored: false, standardFiles: [], existingFiller: [] };
+    return { ...result, filesWritten: [], scheduler: this.scheduler, restored: false, standardFiles: [], existingFiller: [], pictures: { shown: [], unused: [] } };
   }
 
   async run(): Promise<SitePipelineResult> {
     const before = await this.snapshot();
     this.o.onTaskStatus('implementing');
+    await this.findPictures();
     // Filler text that was there before is the user's to replace. It is mentioned, not rewritten.
     if (this.o.change) for (const d of await checkSite(this.o.root, this.o.spec)) if (/filler text/.test(d.message)) this.knownFiller.add(d.message);
     const wasWorking = this.o.change && this.o.previousSpec ? (await checkSite(this.o.root, this.o.previousSpec)).every((d) => this.knownFiller.has(d.message)) : false;
@@ -108,8 +116,11 @@ export class SitePipeline {
     let satisfied: string | undefined;
     if (this.o.change) {
       satisfied = await this.alreadyPresent(this.o.change);
-      if (!satisfied) changeFiles = await this.selectChangeFiles(this.o.change, preexisting, [...absent]);
-      this.o.onStatus('planning', changeFiles.length > 0 ? `Files to change: ${changeFiles.join(', ')}` : 'No existing file needs to change');
+      const placed = await this.placePictures(this.o.change);
+      const done = placed.length > 0 && onlyPictures(this.o.change, this.fresh, this.plan.pages) && (await this.pictureUse(this.fresh)).unused.length === 0;
+      if (done) this.o.onStatus('planning', `Pictures go into: ${placed.join(', ')}`);
+      if (!satisfied && !done) changeFiles = await this.selectChangeFiles(this.o.change, preexisting, [...absent]);
+      if (!done) this.o.onStatus('planning', changeFiles.length > 0 ? `Files to change: ${changeFiles.join(', ')}` : 'No existing file needs to change');
     }
 
     await this.generatePending();
@@ -117,9 +128,11 @@ export class SitePipeline {
       await this.restyle(this.o.change);
       for (const f of changeFiles) await this.modify(f, this.o.change);
     }
+    await this.placePictures(this.o.change ?? this.o.spec.statements.join('\n'));
     await this.refreshNavigation();
 
     let result = await this.verifyAndRepair();
+    if (!this.o.change && result.verified && result.browserQa) result.browserQa = await this.improveLooks(result.browserQa);
     let changeEvidence = satisfied
       ? { status: 'verified' as const, detail: satisfied }
       : this.o.change ? await this.confirmChange(this.o.change, before) : undefined;
@@ -137,7 +150,38 @@ export class SitePipeline {
       restored = await this.restore(before);
     }
     if (changeEvidence?.status === 'failed') result.defects.push({ file: changeFiles[0] ?? this.plan.pages[0], code: 'requirement', message: changeEvidence.detail });
-    return { ...result, verified, filesWritten: [...this.written], scheduler: this.scheduler, restored, changeEvidence, standardFiles: [...this.standard], existingFiller: [...this.knownFiller] };
+    return { ...result, verified, filesWritten: [...this.written], scheduler: this.scheduler, restored, changeEvidence, standardFiles: [...this.standard], existingFiller: [...this.knownFiller], pictures: await this.pictureUse(this.fresh) };
+  }
+
+  // ---- pictures of the user -------------------------------------------------------------------
+
+  private async findPictures(): Promise<void> {
+    const there = await Promise.all((this.o.spec.pictures ?? []).map((p) => fs.access(p.source).then(() => true, () => false)));
+    this.pictures = (this.o.spec.pictures ?? []).filter((_p, i) => there[i]);
+    const earlier = new Set(this.o.previousSpec?.pictures?.map((p) => p.source));
+    this.fresh = this.pictures.filter((p) => !earlier.has(p.source));
+  }
+
+  /** Replaces generated patterns by the new pictures that belong there. Returns the changed pages. */
+  private async placePictures(request: string): Promise<string[]> {
+    if (this.fresh.length === 0) return [];
+    const artwork = new Set<string>();
+    for (const f of await listProjectFiles(this.o.root)) if (/\.svg$/i.test(f) && /<svg[^>]*\bdata-artwork=/.test((await this.read(f)) ?? '')) artwork.add(f);
+    const changed = placePictures(htmlOnly(await this.readRequired()), this.fresh, (f) => artwork.has(f), request);
+    for (const [page, html] of changed) await this.write(page, html);
+    return [...changed.keys()];
+  }
+
+  private async pictureUse(pictures: ProjectPicture[]): Promise<{ shown: string[]; unused: string[] }> {
+    const pages = [...htmlOnly(await this.readRequired()).values()];
+    const shown = pictures.filter((p) => pages.some((html) => usesPicture(html, p)));
+    return { shown: shown.map(pictureName), unused: pictures.filter((p) => !shown.includes(p)).map(pictureName) };
+  }
+
+  /** Pictures a page may use, those without a place first. */
+  private async offered(nameless = false): Promise<ProjectPicture[]> {
+    const pages = [...htmlOnly(await this.readRequired()).values()];
+    return this.pictures.filter((p) => (p.description || nameless) && !pages.some((html) => usesPicture(html, p))).slice(0, 12);
   }
 
   // ---- generation ----------------------------------------------------------------------------
@@ -207,7 +251,10 @@ export class SitePipeline {
     const kept = page && current !== null ? takeBaseStyle(current) : { html: current ?? '', css: null };
     let prompt: string;
     if (repairing) prompt = repairPrompt(file, kept.html, defects, spec, this.plan, texts);
-    else if (isHtml(file)) prompt = spec.singleFile ? singleFilePrompt(spec, this.plan, file) : inner ? innerPagePrompt(spec, this.plan, file) : homePrompt(spec, this.plan, file);
+    else if (isHtml(file)) {
+      const pictures = await this.offered();
+      prompt = spec.singleFile ? singleFilePrompt(spec, this.plan, file, pictures) : inner ? innerPagePrompt(spec, this.plan, file, pictures) : homePrompt(spec, this.plan, file, pictures);
+    }
     else if (isJs(file)) prompt = jsPrompt(spec, this.plan, htmlOnly(texts));
     else prompt = otherFilePrompt(spec, this.plan, file);
     if (defects.length > 0 && !repairing) prompt += `\n\nEarlier attempts had these problems; avoid them:\n${defects.slice(0, 6).map((d) => `- ${d}`).join('\n')}`;
@@ -298,7 +345,7 @@ export class SitePipeline {
     for (let attempt = 1; attempt <= 2; attempt++) {
       this.throwIfAborted();
       this.o.onStatus('generating', `Updating ${file}${attempt > 1 ? ' (second attempt)' : ''}`);
-      const reply = await generateText(this.o.provider, this.o.settings, modifyPrompt(file, original, request, this.o.spec, this.plan, problems, texts), this.o.signal);
+      const reply = await generateText(this.o.provider, this.o.settings, modifyPrompt(file, original, request, this.o.spec, this.plan, problems, texts, isHtml(file) ? await this.offered(true) : []), this.o.signal);
       const { code, incomplete } = extractCode(reply.text, path.extname(file).toLowerCase(), reply.truncated);
       problems = incomplete || !code ? ['The reply was cut off before the end of the file'] : lostContent(file, original, code, request);
       if (problems.length === 0) {
@@ -374,6 +421,41 @@ export class SitePipeline {
 
   // ---- verification --------------------------------------------------------------------------
 
+  private testInBrowser(patience: number): Promise<BrowserQaReport> {
+    return (this.o.browserQa ?? runWebsiteBrowserQa)(this.o.root, this.o.screenshotDir, {
+      patience,
+      pages: this.plan.pages,
+      features: this.o.spec.features,
+      minProducts: this.o.spec.minProducts,
+      palette: this.plan.palette,
+      signal: this.o.signal,
+    });
+  }
+
+  /**
+   * One attempt to correct what looks wrong on a new site that works. The result is kept only if the
+   * site still passes every test and looks better by the same measurements.
+   */
+  private async improveLooks(report: BrowserQaReport): Promise<BrowserQaReport> {
+    const wrong = (report.appearance ?? []).filter(isSerious);
+    const stored = wrong.length > 0 && !this.o.spec.singleFile ? await this.read(this.plan.css) : null;
+    const sheet = splitStylesheet(stored ?? '');
+    if (!stored || !sheet) return report;
+    this.o.onTaskStatus('correcting');
+    this.o.onStatus('correcting', `Improving the look: ${describeFinding(wrong[0], this.plan.pages.length)}`);
+    const html = [...htmlOnly(await this.readRequired()).values()].join('\n');
+    const rules = await this.styleRules(fixStylesPrompt(this.plan, html, sheet.own, wrong.map((f) => describeFinding(f, this.plan.pages.length))), [], true);
+    if (rules && (await this.write(this.plan.css, joinStylesheet(sheet.base, rules))) && (await this.defects()).length === 0) {
+      this.o.onTaskStatus('testing');
+      this.o.onStatus('testing', 'Testing the improved look');
+      const next = await this.testInBrowser(1);
+      if (next.passed && next.appearance && next.appearance.filter(isSerious).length < wrong.length) return next;
+    }
+    this.o.onStatus('correcting', 'The correction did not help; keeping the tested version');
+    await this.call('write_file', { path: this.plan.css, content: stored }, `Restoring ${this.plan.css}`, this.plan.css);
+    return report;
+  }
+
   private async verifyAndRepair(): Promise<{ verified: boolean; defects: Defect[]; browserQa?: BrowserQaReport }> {
     let browserQa: BrowserQaReport | undefined;
     let defects: Defect[] = [];
@@ -389,21 +471,12 @@ export class SitePipeline {
       defects = await this.defects();
       if (defects.length === 0) {
         this.o.onStatus('testing', 'Testing in a real browser at desktop and mobile size');
-        const qa = this.o.browserQa ?? runWebsiteBrowserQa;
-        const test = (patience: number) => qa(this.o.root, this.o.screenshotDir, {
-          patience,
-          pages: this.plan.pages,
-          features: this.o.spec.features,
-          minProducts: this.o.spec.minProducts,
-          palette: this.plan.palette,
-          signal: this.o.signal,
-        });
-        browserQa = await test(1);
+        browserQa = await this.testInBrowser(1);
         this.throwIfAborted();
         if (browserQa.available && !browserQa.passed && !browserQa.checks.some((c) => c.status === 'failed')) {
           // Cut short by a time limit. That says more about a busy computer than about the site.
           this.o.onStatus('testing', 'The browser test ran out of time; testing again with more');
-          browserQa = await test(3);
+          browserQa = await this.testInBrowser(3);
           this.throwIfAborted();
         }
         if (browserQa.passed) return { verified: true, defects: [], browserQa };
@@ -508,6 +581,11 @@ export class SitePipeline {
       const known = new Set(old.split('\n').map((l) => l.trim()));
       added += now.split('\n').filter((l) => !known.has(l.trim())).join('\n') + '\n';
     }
+    const pictures = await this.pictureUse(this.fresh);
+    if (this.fresh.length > 0 && pictures.shown.length === 0) return { status: 'failed', detail: `None of the new pictures is on the site: ${pictures.unused.join(', ')}` };
+    if (changed.length > 0 && this.fresh.length > 0 && onlyPictures(request, this.fresh, this.plan.pages)) {
+      return { status: 'verified', detail: `Changed: ${changed.join(', ')}` };
+    }
     if (changed.length === 0) return { status: 'failed', detail: `No file changed for the request "${request.slice(0, 120)}"` };
 
     const latest = this.o.spec.changes.at(-1);
@@ -528,7 +606,10 @@ export class SitePipeline {
     let body = content;
     const existing = new Set(await listProjectFiles(this.o.root));
     if (isHtml(file)) {
-      const local = localizeImages(normalizeHtml(body, file, this.plan, this.o.spec.singleFile), existing);
+      const local = localizeImages(normalizeHtml(body, file, this.plan, this.o.spec.singleFile), existing, this.pictures, !this.o.change);
+      for (const p of local.copies) {
+        if (!(await this.call('copy_asset', { sourcePath: p.source, destPath: p.file }, `Adding the picture ${p.file}`, p.file))) return false;
+      }
       body = ensureNavigation(local.html, file, this.plan);
       for (const need of local.needs) await this.writeImage(need);
     } else if (isCss(file)) body = normalizeCss(body, existing, this.plan.pages.length > 1);

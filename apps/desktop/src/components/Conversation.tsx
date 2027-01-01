@@ -1,7 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import {
-  ArrowDown, BookOpen, Check, ChevronRight, Copy, FilePen, FlaskConical, GitFork, MoreHorizontal, Package, Pencil, RefreshCw, Sparkles, Terminal, Trash2, Wrench, type LucideIcon,
-} from 'lucide-react';
+import { ArrowDown, BookOpen, Check, ChevronRight, Copy, FilePen, FlaskConical, GitFork, Image, MoreHorizontal, Package, Pencil, RefreshCw, Sparkles, Terminal, Trash2, type LucideIcon, Wrench } from 'lucide-react';
 import { type ChatItem, type StepKind, summariseSteps, type TaskStatus, toBlocks } from '../chatTimeline.js';
 import { ArtifactCard, type ArtifactItem } from './ArtifactCard.js';
 import { MarkdownMessage } from './MarkdownMessage.js';
@@ -161,6 +159,12 @@ export function Conversation(p: ConversationProps) {
                     ) : (
                       <>
                         <div className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl bg-accent/15 px-4 py-2 text-chat [overflow-wrap:anywhere]">{m.content}</div>
+                        {m.pictures && (
+                          <p className="ml-auto flex w-fit max-w-[85%] items-start gap-1.5 pt-1.5 text-xs text-faint">
+                            <Image className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
+                            {m.pictures.length} {m.pictures.length === 1 ? 'picture' : 'pictures'}: {m.pictures.map((a) => a.description || 'no description').join(', ')}
+                          </p>
+                        )}
                         {actions(m, b.index)}
                       </>
                     )}

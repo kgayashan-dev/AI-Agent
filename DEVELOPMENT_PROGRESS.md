@@ -1,6 +1,6 @@
 # DEVELOPMENT_PROGRESS.md — NEXORA AI ENGINEER
 
-## Current state (31 December 2026, recovery work)
+## Current state (1 January 2027)
 
 Details and root causes: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md). Recorded live runs: [docs/acceptance/2026-12-31](docs/acceptance/2026-12-31/README.md).
 
@@ -10,6 +10,8 @@ Details and root causes: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md). Rec
 | Website pipeline: generate, repair, resume (B, C, D, G) | Yes | Yes | Yes | One task |
 | Browser tests, including rejection of faulty shops (F) | Yes | Yes | Correct shop only | Through the task above |
 | ZIP from verified files, refusal when files are missing (E) | Yes | Yes | Yes | Single-file download shown, not clicked |
+| Own pictures in websites | Yes | Yes | Yes, new site only | Add, paste, drop, describe, remove, send |
+| Appearance check | Yes | Yes | Reports seen, no correction needed yet | Through the task above |
 | Old artifacts not shown under new messages | Yes | Yes | Yes | Yes |
 | Restart restores conversation, project and artifacts | Yes | Yes | Yes | Reopened old conversations |
 | Scope and approvals (H) | Yes | Yes | Refusals only | Deny, and deny and stop, with a stand-in model |
@@ -20,7 +22,7 @@ Details and root causes: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md). Rec
 | VS Code extension | Yes | Stand-in server only | No | Not run in VS Code |
 | Model comparison (P4), repository engineering (P5) | Not started | - | - | - |
 
-Automated tests on the final code: **105 of 105 pass** (core 93, server 6, desktop 6), after a full `npm run build`. The desktop check typed one request into the real Electron window, on a copy of the user's data, and it finished with a tested file and no console errors.
+Automated tests on the final code: **124 of 124 pass** (core 108, server 8, desktop 8), after a full `npm run build`. The desktop check typed one request into the real Electron window, on a copy of the user's data, and it finished with a tested file and no console errors.
 
 Live runs were made once per scenario with `qwen2.5-coder:7b`. They are not a success rate.
 
@@ -42,9 +44,16 @@ Live runs were made once per scenario with `qwen2.5-coder:7b`. They are not a su
 - Live runs: business site with two later changes (once), shop (three times), restaurant (twice), tip calculator (once). All passed their browser tests; only the last shop run used the final code. Looking at the pages showed flaws the tests had missed (an invisible button in the closing band, tiny filter buttons, a ragged product grid, olive taken from the name "Olive Court", a cart below the footer). Each has a regression test now.
 - Sites made by earlier versions keep their stylesheet.
 
+## Own pictures and appearance check (1 January 2027)
+
+- Pictures are added in the window and placed by their description. Details: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md).
+- After the browser tests the look of each page is measured and remarks go into the reply.
+- Live runs: one website for a walking tour company, built twice from the real window with four pictures. The first run passed its tests but showed four flaws: the "Tours" page was missing because only known page names were read, the name was cut to "Ridge", one photo appeared twice, and a form touched the section above it. Each is fixed and has a regression test, and the second run shows none of them.
+- Not run live: adding pictures to an existing site, and the correction of the look by the model. Both are covered by tests with a stand-in model and the real browser.
+
 ## Roadmap
 
-1. **Site design, next steps.** No check judges appearance yet. Real photos and product pictures are missing: generated pictures are patterns. Then compare other models that fit in 16 GB with the scenarios in `scripts/acceptance`.
+1. **Site design, next steps.** Compare other models that fit in 16 GB with the scenarios in `scripts/acceptance`.
 2. **Existing repositories.** Give the tool loop the same evidence standard as websites: detect the project's own test command, run it before and after a change, and report the difference.
 3. **Multi-agent mode.** It works only on request, and its results are not behaviour-tested. Keep it off by default until they are.
 4. **Desktop tests.** `App.tsx` is split into components now, but only the timeline and diff logic has automated tests. Add tests for the window itself.

@@ -23,6 +23,7 @@ import { attachProject, ProjectRegistry, resolveActiveProject } from './projects
 import { evaluateRequirements, RequirementMatrix } from './requirements.js';
 import { buildSiteReply, buildSoftwareReply } from './report.js';
 import { listProjectFiles } from './site/checks.js';
+import { addPictures } from './site/pictures.js';
 import { SitePipeline } from './site/pipeline.js';
 import { runToolLoop } from './toolLoop.js';
 
@@ -33,6 +34,8 @@ export interface OrchestratorRunOptions {
   role?: AgentRole;
   settings: InferenceSettings;
   manualModel?: string;
+  /** Pictures the user added to this message, already in the local library. */
+  pictures?: Array<{ id: string; source: string; description: string }>;
   maxSteps?: number;
   requestApproval: (req: Omit<ApprovalRequest, 'id' | 'timestamp'>) => Promise<ApprovalDecision>;
   onEvent: (event: AgentEvent) => void;
@@ -82,6 +85,9 @@ interface RunContext {
 
 const UNFINISHED: ReadonlySet<TaskStatus> = new Set(['planned', 'implementing', 'testing', 'correcting', 'packaging', 'incomplete', 'failed', 'cancelled']);
 const isAbort = (err: unknown) => (err as Error)?.name === 'AbortError' || /\babort/i.test((err as Error)?.message ?? '');
+
+/** "What is in this photo?" wants an answer; "Can you use these?" wants work. */
+const asksAboutPicture = (prompt: string) => /\?\s*$/.test(prompt) && !/\b(?:can|could|would|will)\s+(?:you|we)\b/i.test(prompt);
 
 /** A place on this computer that the user names as the target, when it lies outside the allowed folders. */
 function outsideTarget(prompt: string, roots: string[]): string | undefined {
@@ -134,7 +140,8 @@ export class AgentOrchestrator {
     const emit = (type: AgentEvent['type'], payload: unknown) => opts.onEvent({ type, payload, timestamp: new Date().toISOString() });
     const { session } = opts;
     // Saved first, so the request survives a crash or a cancelled run.
-    session.messages.push({ id: `msg_${crypto.randomUUID()}`, role: 'user', content: opts.userPrompt, timestamp: new Date().toISOString() });
+    session.messages.push({ id: `msg_${crypto.randomUUID()}`, role: 'user', content: opts.userPrompt, timestamp: new Date().toISOString(),
+      ...(opts.pictures?.length ? { pictures: opts.pictures.map(({ id, description }) => ({ id, description })) } : {}) });
     await this.memory.saveSession(session);
 
     const ctx = await this.prepare(opts, emit);
@@ -221,7 +228,11 @@ export class AgentOrchestrator {
       });
 
     let decision = decideIntent(userPrompt, intentCtx);
-    if (worthAskingModel(userPrompt, decision)) decision = await this.breakTie(decision, intentCtx, provider, route(decision.intent).selectedModel, opts);
+    if (opts.pictures?.length && (CONVERSATIONAL_INTENTS.has(decision.intent) || worthAskingModel(userPrompt, decision)) && !asksAboutPicture(userPrompt)) {
+      // "Here are the photos" is work when there is a website to put them on.
+      if (record?.spec?.kind === 'website') decision = { intent: 'existing_project_modification', confidence: 'high', reason: 'adds pictures to the active website' };
+      else if (intentCtx.gatheringRequirements) decision = { intent: 'requirement_clarification', confidence: 'high', reason: 'adds pictures to the planned website' };
+    } else if (worthAskingModel(userPrompt, decision)) decision = await this.breakTie(decision, intentCtx, provider, route(decision.intent).selectedModel, opts);
     const routing = route(decision.intent);
     const settings: InferenceSettings = {
       ...buildInferenceSettings(routing.profile, routing.selectedModel, opts.settings.backend, { threads: opts.settings.threads, gpuLayers: opts.settings.gpuLayers }),
@@ -253,6 +264,10 @@ export class AgentOrchestrator {
 
   private async dispatch(ctx: RunContext): Promise<Outcome> {
     const { intent, session, project } = ctx;
+    const buildsSite = intent === 'new_project_creation' || intent === 'requirement_clarification' || (project?.spec?.kind === 'website' && !CONVERSATIONAL_INTENTS.has(intent));
+    if (ctx.opts.pictures?.length && !buildsSite) {
+      return { reply: 'I can put your pictures on a website, but I cannot look at them or use them for anything else yet. Describe the website you want and add them again, and I will use them there.' };
+    }
     if (CONVERSATIONAL_INTENTS.has(intent) || ctx.opts.mode === 'chat') {
       if (ctx.opts.mode === 'chat' && !CONVERSATIONAL_INTENTS.has(intent)) this.suggestAgentMode(ctx);
       return this.converse(ctx);
@@ -329,6 +344,7 @@ export class AgentOrchestrator {
     const restart = wantsNewProject(opts.userPrompt) && ctx.intent === 'new_project_creation';
     let draft = mergeProjectSpecification(restart ? undefined : gathering, opts.userPrompt);
     draft.conversationId = session.id;
+    addPictures(draft, opts.pictures ?? []);
 
     if (!isSpecificationReady(draft, opts.userPrompt)) {
       draft.clarificationRounds++;
@@ -375,9 +391,10 @@ export class AgentOrchestrator {
 
   // ---- development tasks ----------------------------------------------------------------------
 
-  private changeWebsite(ctx: RunContext, project: ProjectRecord, request: string): Promise<Outcome> {
+  private async changeWebsite(ctx: RunContext, project: ProjectRecord, request: string): Promise<Outcome> {
     const previousSpec = structuredClone(project.spec!);
     this.mergeInto(project, request, ctx.session);
+    addPictures(project.spec!, ctx.opts.pictures ?? [], await listProjectFiles(project.projectDir));
     return this.websiteTask(ctx, project, { request, previousSpec });
   }
 
@@ -394,7 +411,7 @@ export class AgentOrchestrator {
     if (!wasChange) return this.websiteTask(ctx, project, undefined, last.prompt);
     const applied = project.spec.statements.at(-1) === last.prompt;
     if (!applied) return this.changeWebsite(ctx, project, last.prompt);
-    return this.websiteTask(ctx, project, { request: last.prompt, previousSpec: project.spec }, last.prompt);
+    return this.websiteTask(ctx, project, { request: last.prompt, previousSpec: { ...project.spec, pictures: undefined } }, last.prompt);
   }
 
   private async beginTask(ctx: RunContext, project: ProjectRecord | null, steps: string[], prompt = ctx.opts.userPrompt) {

@@ -10,6 +10,8 @@ export interface ChatItem {
   id?: string;
   role: 'user' | 'assistant' | 'tool' | 'artifact';
   content: string;
+  /** Pictures the user added to this message. */
+  pictures?: Array<{ id: string; description: string }>;
   toolName?: string;
   /** Tool steps only. */
   step?: { kind: StepKind; target?: string; callId?: string; state: 'running' | 'done' | 'failed'; detail?: string };
@@ -24,6 +26,7 @@ export interface StoredMessage {
   id: string;
   role: string;
   content?: string;
+  pictures?: Array<{ id: string; description: string }>;
   name?: string;
   timestamp: string;
   taskExecutionId?: string;
@@ -63,7 +66,7 @@ export function restoreTimeline(messages: StoredMessage[], artifacts: ArtifactIt
         step: { kind: kindOf(m.name), target: first.match(/[\w./-]+\.\w{1,6}\b/)?.[0], state: failed ? 'failed' : 'done', detail: rest.join('\n') || undefined },
       });
     } else if (m.content || m.role === 'user') {
-      items.push({ id: m.id, role: m.role === 'user' ? 'user' : 'assistant', content: m.content ?? '', taskStatus: m.taskStatus });
+      items.push({ id: m.id, role: m.role === 'user' ? 'user' : 'assistant', content: m.content ?? '', taskStatus: m.taskStatus, ...(m.pictures?.length ? { pictures: m.pictures } : {}) });
     }
     items.push(...(after.get(i) ?? []).map(card));
   });

@@ -14,6 +14,7 @@ export const ASSET_CATEGORIES = [
   'backgrounds',
   'icons',
   'illustrations',
+  'photos',
   'fonts',
 ] as const;
 
@@ -207,6 +208,27 @@ export class AssetManager {
     const all = await this.readIndex();
     all.unshift(entry);
     await this.writeIndex(all);
+    return entry;
+  }
+
+  /**
+   * Keeps a picture the user added in the window. The bytes decide what it is, not the name, and the
+   * stored name is unique, so two pictures called "image.jpg" do not replace each other.
+   */
+  async addPicture(name: string, bytes: Buffer, description = ''): Promise<AssetLibraryEntry> {
+    const type = IMAGE_SIGNATURES.find((s) => s.check(bytes))?.mime;
+    const ext = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/gif': '.gif' }[type ?? ''];
+    if (!ext) throw new Error('This file is not a PNG, JPEG, WebP or GIF picture.');
+    await this.init();
+    const id = `ast_${crypto.randomUUID().slice(0, 12)}`;
+    const filename = `${id}${ext}`;
+    const filePath = path.join(this.libraryRoot, 'photos', filename);
+    await fs.writeFile(filePath, bytes, { flag: 'wx' });
+    const entry: AssetLibraryEntry = {
+      id, filename, category: 'photos', mimeType: type!, sizeBytes: bytes.length, filePath, kind: 'photo', license: 'Added by the user',
+      tags: [description, name].map((t) => t.trim().slice(0, 200)).filter(Boolean), createdAt: new Date().toISOString(),
+    };
+    await this.writeIndex([entry, ...(await this.readIndex())]);
     return entry;
   }
 

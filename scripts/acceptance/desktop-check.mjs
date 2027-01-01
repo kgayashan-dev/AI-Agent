@@ -1,5 +1,5 @@
 // Opens the real Electron app on its own port and data folder and takes screenshots.
-// Usage: node scripts/acceptance/desktop-check.mjs <outDir> [--session ID] [--say TEXT] [--port N]
+// Usage: node scripts/acceptance/desktop-check.mjs <outDir> [--session ID] [--say TEXT] [--picture FILE=DESCRIPTION]... [--port N]
 import { createRequire } from 'node:module';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -46,7 +46,14 @@ try {
   await page.screenshot({ path: path.join(outDir, 'desktop-open.png') });
   const say = opt('say');
   if (say) {
+    const pictures = args.flatMap((a, i) => (args[i - 1] === '--picture' ? [a.split('=')] : []));
+    if (pictures.length > 0) {
+      await page.locator('input[type=file]').setInputFiles(pictures.map(([file]) => file));
+      await page.getByLabel(`What picture ${pictures.length} shows`).waitFor();
+      for (const [i, [, text]] of pictures.entries()) if (text !== undefined) await page.getByLabel(`What picture ${i + 1} shows`).fill(text);
+    }
     await page.locator('#composer').fill(say);
+    if (pictures.length > 0) await page.screenshot({ path: path.join(outDir, 'desktop-pictures.png') });
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await page.waitForTimeout(500);
     await page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'detached', timeout: 15 * 60_000 });

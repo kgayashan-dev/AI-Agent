@@ -175,6 +175,8 @@ export interface ChatMessage {
   toolCallId?: string;
   name?: string;
   timestamp?: string;
+  /** Pictures the user added to this message. */
+  pictures?: Array<{ id: string; description: string }>;
   /** Development task this reply reports on, with its outcome as decided by the application. */
   taskExecutionId?: string;
   taskStatus?: TaskStatus;
@@ -413,6 +415,16 @@ export interface SpecificationChange {
  * Requirements accumulated over a whole conversation. Built only from what the user wrote, so a
  * model can neither drop nor invent a requirement.
  */
+/** A picture the user added. It is copied into the project only when a page shows it. */
+export interface ProjectPicture {
+  /** Where it goes in the project, e.g. "assets/images/terrace.webp". */
+  file: string;
+  /** The copy in the local picture library. */
+  source: string;
+  /** What it shows, in the user's words. Empty when unknown. */
+  description: string;
+}
+
 export interface ProjectSpecification {
   id: string;
   projectId?: string;
@@ -432,6 +444,8 @@ export interface ProjectSpecification {
   colors: string[];
   visualDesignPreferences: string[];
   requiredAssets: string[];
+  /** The user's own pictures for this project. */
+  pictures?: ProjectPicture[];
   userApprovedDecisions: string[];
   outstandingClarifications: string[];
   acceptanceCriteria: string[];

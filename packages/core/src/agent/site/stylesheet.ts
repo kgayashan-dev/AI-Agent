@@ -184,7 +184,7 @@ const BASE = `@layer base {
   /* Page sections run from edge to edge; their content keeps to a centred column */
   main { display: block; min-height: 60vh; }
   main:has(> section) > * { padding-inline: var(--side); }
-  main > section { padding-block: clamp(3rem, 2rem + 3.5vw, 5.5rem); }
+  main > section, main:has(> section) > form { padding-block: clamp(3rem, 2rem + 3.5vw, 5.5rem); }
   body > section { padding: clamp(3rem, 2rem + 3.5vw, 5.5rem) var(--side); }
   main > section:nth-of-type(odd):not(.hero, .page-hero, .cta) { background: var(--surface-alt); }
   main:not(:has(> section)) { max-width: 46rem; margin-inline: auto; padding: 2.5rem 1.25rem 4rem; }

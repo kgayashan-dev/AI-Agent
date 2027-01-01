@@ -74,6 +74,43 @@ function pagesInList(segment: string): string[] {
     .filter((f): f is string => Boolean(f));
 }
 
+const LIST_START = /^.*(?:\b(?:with|include|includes|including|has|have|having|need|needs|want|add|create|make|build|of|are|like)\b|:)\s*/i;
+/** Words that describe pages in general, or parts of a page, rather than name one. */
+const NO_PAGE_NAME = new RegExp(`^(?:an?|the|two|three|four|five|six|\\d+|all|every|each|some|more|other|new|nice|simple|responsive|beautiful|separate|extra|different|web|html|single|landing|full|first|second|last|next|forms?|filters?|cart|basket|checkout|buttons?|menu bar|navigation|footer|header|images?|pictures?|photos?|colou?rs?|${COLOR_ALT})\\b|\\b(?:forms?|scheme|style|design|theme|colou?rs?|web\\s*-?sites?|sites?|web\\s*-?apps?|apps?)$`, 'i');
+
+/**
+ * Names in a list of pages that the fixed vocabulary does not know, such as "Home, Tours and Contact
+ * pages". A page the user named must never be dropped in silence.
+ */
+function unusualPages(sentence: string): string[] {
+  const lists: string[][] = [];
+  const split = (s: string) => s.split(/,|;|\/|\||&|\band\b|\bplus\b/i).map((x) => x.trim()).filter(Boolean);
+  for (const m of sentence.matchAll(/\bpages\b/gi)) {
+    const before: string[] = [];
+    for (const item of split(sentence.slice(0, m.index)).reverse()) {
+      const name = item.replace(LIST_START, '').trim();
+      if (name.split(/\s+/).length > 3 || !name) break;
+      before.unshift(name);
+      if (name !== item) break;
+    }
+    const after: string[] = [];
+    const rest = sentence.slice(m.index! + 5).match(/^\s*(?::|\(|for\b|called\b|named\b|are\b|like\b|such\s+as\b)\s*(.*)$/i)?.[1] ?? '';
+    for (const item of split(rest.split(/[)]|\b(?:with|in|using|that|which|where|so)\b/i)[0])) {
+      if (item.split(/\s+/).length > 3) break;
+      after.push(item);
+    }
+    lists.push(before, after);
+  }
+  return lists.flatMap((list) => {
+    // "Business website, maroon and white, Home, About": what stands before Home describes the site.
+    const names = list.slice(Math.max(0, list.findIndex((n) => pageFile(n) === 'index.html')));
+    if (names.length < 2 || !names.some((n) => pageFile(n))) return [];
+    // A lower-case word at the end of the list may be something else: "responsive, home and contact pages".
+    return names.filter((n, i) => !pageFile(n) && !NO_PAGE_NAME.test(n) && !n.match(STYLE_WORDS) && (/^\p{Lu}/u.test(n) || (i > 0 && i < names.length - 1)))
+      .map((n) => n.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')).filter(Boolean).map((n) => `${n}.html`);
+  });
+}
+
 export function extractPagesFromPrompt(prompt: string): string[] {
   const pages = (prompt.match(/(?<![\w/.-])[\w-]+\.html?\b/gi) || []).map((f) => f.toLowerCase());
   const text = prompt.replace(FILE_RE, ' ');
@@ -82,7 +119,7 @@ export function extractPagesFromPrompt(prompt: string): string[] {
     const s = sentence.replace(/\bcontact\s+(?:forms?|details|information|number)\b/gi, ' ').replace(/\babout\s+\d+/gi, ' ');
     const listed = pagesInList(s.replace(/[()[\]:]/g, ','));
     if (/\bpages?\b|\bnav(?:igation)?\b|\bmenu\b/i.test(s)) {
-      pages.push(...listed);
+      pages.push(...inOrder(s, [...listed, ...unusualPages(s)]));
       for (const m of s.matchAll(/\b((?:[\w-]+\s+){1,3})pages?\b/gi)) {
         const words = m[1].trim().split(/\s+/);
         for (let n = Math.min(3, words.length); n >= 1; n--) {
@@ -100,10 +137,17 @@ export function extractPagesFromPrompt(prompt: string): string[] {
   return uniq(pages);
 }
 
-function removedPages(prompt: string): string[] {
+/** Pages in the order in which the user names them. */
+function inOrder(sentence: string, files: string[]): string[] {
+  const at = (f: string) => (f === 'index.html' ? -1 : sentence.toLowerCase().search(new RegExp(`\\b${f.replace(/\.html$/, '').replace(/-/g, '\\W+(?:and\\W+)?')}`)));
+  return [...files].sort((a, b) => at(a) - at(b));
+}
+
+function removedPages(prompt: string, known: string[] = []): string[] {
   const out: string[] = [];
   for (const m of prompt.matchAll(/\b(?:remove|delete|drop|without|exclude|get\s+rid\s+of|no\s+need\s+for|don'?t\s+(?:need|want))\s+(?:the\s+|a\s+|an\s+|any\s+)?([\w\s,&-]{3,60}?)\s+pages?\b/gi)) {
-    out.push(...pagesInList(m[1]));
+    const named = m[1].toLowerCase().split(/,|&|\band\b/).map((n) => `${n.trim().replace(/\s+/g, '-')}.html`);
+    out.push(...pagesInList(m[1]), ...named.filter((f) => known.includes(f)));
   }
   return uniq(out).filter((p) => p !== 'index.html');
 }
@@ -132,7 +176,7 @@ function extractPurpose(prompt: string, answering: boolean): string | undefined 
 
 function extractName(prompt: string): string | undefined {
   const m =
-    prompt.match(/\b(?:called|named|titled|brand\s+name\s+is|company\s+name\s+is|business\s+name\s+is|name\s+is|name\s*:)\s+["“']?([A-Z0-9][\w&'-]*(?:\s+[A-Z0-9&][\w&'-]*){0,4})/) ||
+    prompt.match(/\b(?:called|named|titled|brand\s+name\s+is|company\s+name\s+is|business\s+name\s+is|name\s+is|name\s*:)\s+["“']?([A-Z0-9][\w&'-]*(?:\s+(?:(?:and|of|the)\s+){0,2}[A-Z0-9&][\w&'-]*){0,4})/) ||
     prompt.match(/["“]([A-Z][\w&' -]{1,40})["”]/);
   return m?.[1].trim();
 }
@@ -270,7 +314,7 @@ export function mergeProjectSpecification(
       !explicitFiles.some((f) => /\.(?:css|js)$/i.test(f)));
 
   if (spec.kind === 'website') {
-    const drop = removedPages(text);
+    const drop = removedPages(text, spec.requiredPages);
     const found = extractPagesFromPrompt(text).filter((p) => !drop.includes(p));
     const pages = uniq([...spec.requiredPages, ...found]).filter((p) => !drop.includes(p));
     if (found.length > 0 && !spec.singleFile && !pages.includes('index.html')) pages.unshift('index.html');
@@ -428,6 +472,7 @@ export function buildClarificationReply(spec: ProjectSpecification): string {
     spec.colors.length > 0 ? `colours: ${spec.colors.join(' and ')}` : '',
     spec.visualDesignPreferences.length > 0 ? `style: ${spec.visualDesignPreferences.join(', ')}` : '',
     spec.features.length > 0 ? `features: ${spec.features.join(', ').replace(/_/g, ' ')}` : '',
+    spec.pictures?.length ? `your pictures: ${spec.pictures.map((p) => p.description || 'one without a description').join(', ')}` : '',
   ].filter(Boolean);
   const open = spec.outstandingClarifications.map((k) => `- ${QUESTIONS[k]}`);
   if (spec.features.length === 0) open.push('- **Features**: anything interactive, such as a contact form or a shopping cart?');

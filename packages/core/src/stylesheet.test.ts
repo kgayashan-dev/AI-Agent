@@ -53,6 +53,22 @@ describe('site design settings', () => {
     assert.deepEqual(mergeProjectSpecification(undefined, 'Create a website for a cafe called Olive Court in navy and white with Home and Menu pages.').colors, ['navy', 'white']);
   });
 
+  it('keeps every page and the whole name the user gives (the lost "Tours" page)', () => {
+    const pages = (text: string) => mergeProjectSpecification(undefined, text).requiredPages;
+    const tours = mergeProjectSpecification(undefined, 'Create a website for a walking tour company called Ridge and Shore with Home, Tours and Contact pages and a contact form.');
+    assert.equal(tours.projectName, 'Ridge and Shore');
+    assert.deepEqual(tours.requiredPages, ['index.html', 'tours.html', 'contact.html']);
+    assert.deepEqual(pages('Build a website for a stable. Pages: Home, Our Horses, Riding Lessons and Contact.'), ['index.html', 'our-horses.html', 'riding-lessons.html', 'contact.html']);
+    assert.deepEqual(pages('I need a site with home, tours and contact pages'), ['index.html', 'tours.html', 'contact.html']);
+    assert.deepEqual(mergeProjectSpecification(tours, 'Remove the tours page.', 'p1').requiredPages, ['index.html', 'contact.html']);
+    // What is not a page name must not become a page.
+    assert.deepEqual(pages('Create a responsive, modern website in navy and white with a contact form, Home and Contact pages.'), ['index.html', 'contact.html']);
+    assert.deepEqual(pages('Create a website. Use a maroon and white colour scheme with Home, About, Services and Contact pages.'), ['index.html', 'about.html', 'services.html', 'contact.html']);
+    assert.deepEqual(pages('Bakery website, Warm Tones, Home, Our Breads and Contact pages.'), ['index.html', 'our-breads.html', 'contact.html']);
+    assert.deepEqual(pages('Travel website, About, Tours and Contact pages.').filter((p) => /website/.test(p)), []);
+    assert.deepEqual(pages('Create a website with responsive, clean Home and About pages with Maroon and White colours'), ['index.html', 'about.html']);
+  });
+
   it('changes colours without touching type, corners or added rules', () => {
     const before = buildStylesheet([...design(['maroon', 'white'])], '.promise { color: #800000; padding: 1rem; }').replace(/--radius: [^;]+/, '--radius: 2px');
     const after = applyTokens(splitStylesheet(before)!, [...design(['navy', 'white'])], false);
@@ -114,6 +130,22 @@ describe('sites built on the base stylesheet', () => {
         })()`);
         assert.deepEqual(seen, { hidden: [], small: [], columns: 3 }, colours.join(' and '));
       }
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it('keeps a form that stands between sections away from both of them', async () => {
+    const body = '<main><section class="cta"><h2>Ready?</h2></section><form id="contact-form"><label for="n">Name</label><input id="n"><button>Send</button></form></main><footer>Site</footer>';
+    const browser = await chromium.launch();
+    try {
+      const tab = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      await tab.setContent(`<!DOCTYPE html><html><head><style>${buildStylesheet([...design(['navy'])])}</style></head><body>${body}</body></html>`);
+      const [above, below] = (await tab.evaluate(`(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect();
+        return [box('label').top - box('.cta').bottom, box('footer').top - box('button').bottom];
+      })()`)) as [number, number];
+      assert.ok(above >= 40 && below >= 40, `${above} above, ${below} below`);
     } finally {
       await browser.close();
     }

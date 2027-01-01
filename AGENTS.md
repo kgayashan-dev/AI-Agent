@@ -15,8 +15,8 @@ One message goes through these parts in order. `docs/TECHNICAL_AUDIT.md` explain
 1. `agent/intent.ts`: what the message is. Rules first; a model may only break ties and can never start a project.
 2. `agent/spec.ts`: merges the message into the `ProjectSpecification`, the single source for files, prompts and checks.
 3. `agent/projects.ts`: one folder and one record per project.
-4. `agent/site/`: websites. `contract.ts` (shared ids and reference code), `stylesheet.ts` (design settings and base styles of every new site; the model only adds rules), `generate.ts` (prompts), `normalize.ts` (mechanical fixes), `checks.ts` (static checks), `pipeline.ts` (one file per step, at most 3 attempts, restore on failure).
-5. `browser/qa.ts`: behaviour in real Chromium. `agent/requirements.ts`: evidence per requirement.
+4. `agent/site/`: websites. `contract.ts` (shared ids and reference code), `stylesheet.ts` (design settings and base styles of every new site; the model only adds rules), `generate.ts` (prompts), `normalize.ts` (mechanical fixes), `pictures.ts` (the user's own pictures: matched by description, copied only when a page shows them), `checks.ts` (static checks), `pipeline.ts` (one file per step, at most 3 attempts, restore on failure).
+5. `browser/qa.ts`: behaviour in real Chromium. `browser/appearance.ts`: measured remarks about the look, which never decide whether a site passes. `agent/requirements.ts`: evidence per requirement.
 6. `artifacts/`: ZIP from the verified files only. `agent/report.ts`: the final reply, written by the application.
 7. `agent/toolLoop.ts`: work that is not a website.
 

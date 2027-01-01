@@ -1,4 +1,5 @@
 import { ArtifactMetadata, ProjectSpecification } from '../types.js';
+import { AppearanceFinding, describeFinding } from '../browser/appearance.js';
 import type { RequirementMatrix } from './requirements.js';
 import type { SitePipelineResult } from './site/pipeline.js';
 import type { ToolLoopResult } from './toolLoop.js';
@@ -38,12 +39,28 @@ export function buildSiteReply(i: SiteReplyInput): string {
     spec.features.every((f) => f === 'interactive_elements') && result.browserQa?.checks.some((c) => c.id === 'buttons' && /^[1-9]/.test(c.detail)) ? 'The buttons react, but I did not check whether the results they give are correct. Please try that with your own values.' : '',
     demo.length > 0 ? `${demo.length === 2 ? 'The contact form and checkout are demonstrations' : demo[0] === 'checkout' ? 'The checkout is a demonstration' : 'The contact form is a demonstration'}: nothing is sent or charged.` : '',
     chosen.length > 0 && !i.change ? `You had not specified everything, so I chose: ${chosen.join('; ')}.` : '',
+    lookNote(result.browserQa?.appearance, spec.requiredPages.length),
+    pictureNote(result.pictures),
     result.existingFiller.length > 0 ? `The site still has filler text from before that you should replace:\n${bullets(result.existingFiller)}` : '',
     result.standardFiles.length > 0 ? `The model could not get ${result.standardFiles.map((f) => `\`${f}\``).join(' and ')} right in two attempts, so I used NEXORA’s standard version.` : '',
     app ? '' : !i.change ? `${spec.projectName ? '' : `You did not give a name, so the site is called “${planSite(spec).siteName}”. `}Contact details and facts on the pages are made-up examples; please replace them with your own.` : result.filesWritten.some((f) => /\.html?$/i.test(f)) ? 'Any names, quotes or figures I added that did not come from you are made-up examples. Please replace them before you publish the site.' : '',
     i.artifact ? `Download: **${i.artifact.filename}** (${i.artifact.fileCount ? `${count(i.artifact.fileCount)}, ` : ''}${kb(i.artifact.fileSize)}).` : '',
     `Project folder: \`${i.projectDir}\``,
   ].filter(Boolean).join('\n\n');
+}
+
+function lookNote(findings: AppearanceFinding[] | undefined, pages: number): string {
+  if (!findings) return '';
+  if (findings.length === 0) return 'I also measured the look: contrast, text size, overlaps, page edges, buttons and stretched pictures. Nothing stood out. Whether you like it is for you to judge.';
+  return `The site works, but these things may look wrong:\n${bullets(findings.slice(0, 5).map((f) => describeFinding(f, pages)))}`;
+}
+
+function pictureNote({ shown, unused }: SitePipelineResult['pictures']): string {
+  const list = (names: string[]) => names.join(', ');
+  return [
+    shown.length > 0 ? `Your pictures on the site: ${list(shown)}.` : '',
+    unused.length > 0 ? `Not used, because I found no fitting place: ${list(unused)}. Tell me where you want ${unused.length === 1 ? 'it' : 'them'}.` : '',
+  ].filter(Boolean).join(' ');
 }
 
 const count = (files: number) => `${files} file${files === 1 ? '' : 's'}`;
