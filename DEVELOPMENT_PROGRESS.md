@@ -11,6 +11,7 @@ Details and root causes: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md). Rec
 | Browser tests, including rejection of faulty shops (F) | Yes | Yes | Correct shop only | Through the task above |
 | ZIP from verified files, refusal when files are missing (E) | Yes | Yes | Yes | Single-file download shown, not clicked |
 | Own pictures in websites | Yes | Yes | Yes, new site only | Add, paste, drop, describe, remove, send |
+| Website from a picture of a page | Yes | Yes | Yes, 4 test designs | Choose, read, correct, agree, build |
 | Appearance check | Yes | Yes | Reports seen, no correction needed yet | Through the task above |
 | Old artifacts not shown under new messages | Yes | Yes | Yes | Yes |
 | Restart restores conversation, project and artifacts | Yes | Yes | Yes | Reopened old conversations |
@@ -22,7 +23,7 @@ Details and root causes: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md). Rec
 | VS Code extension | Yes | Stand-in server only | No | Not run in VS Code |
 | Model comparison (P4), repository engineering (P5) | Not started | - | - | - |
 
-Automated tests on the final code: **131 of 131 pass** (core 115, server 8, desktop 8), after a full `npm run build`. The desktop check typed one request into the real Electron window, on a copy of the user's data, and it finished with a tested file and no console errors.
+Automated tests on the final code: **148 of 148 pass** (core 130, server 8, desktop 10), after a full `npm run build`. The desktop check typed one request into the real Electron window, on a copy of the user's data, and it finished with a tested file and no console errors.
 
 Live runs were made once per scenario with `qwen2.5-coder:7b`. They are not a success rate.
 
@@ -51,6 +52,13 @@ Live runs were made once per scenario with `qwen2.5-coder:7b`. They are not a su
 - After the browser tests the look of each page is measured and remarks go into the reply.
 - Live runs: one website for a walking tour company, built twice from the real window with four pictures. The first run passed its tests but showed four flaws: the "Tours" page was missing because only known page names were read, the name was cut to "Ridge", one photo appeared twice, and a form touched the section above it. Each is fixed and has a regression test, and the second run shows none of them.
 - Not run live: adding pictures to an existing site, and the correction of the look by the model. Both are covered by tests with a stand-in model and the real browser.
+
+## Website from a picture of a page (1 January 2027)
+
+- A picture can be marked as "Design to follow". NEXORA reads it, shows what it understood, takes corrections and builds after the user agrees. Details: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md).
+- Live runs with `qwen3.5:9b` and `qwen2.5-coder:7b` on four test designs made for this purpose: a shop, a restaurant, a dark product page and a school page with nine sections (the last one in the real window). Each site had the same sections in the same order and passed the browser tests. Reading a picture took between 18 seconds and about two minutes, building between 20 seconds and about a minute. A later change to the shop (green buttons and a contact page) also passed.
+- Faults found in these runs, each with a regression test: the colour of a photo taken for the main colour, prices and figures from the picture replaced by invented ones, subtitles mixed into titles, a correction that was ignored without a word, the menu of the design lost when a page was added, and texts cut in the middle of a sentence.
+- Not run: real screenshots of existing websites, and photos of a screen or of a drawing.
 
 ## Roadmap
 

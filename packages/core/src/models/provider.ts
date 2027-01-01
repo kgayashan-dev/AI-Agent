@@ -36,6 +36,8 @@ export interface ModelProvider {
     signal?: AbortSignal,
   ): Promise<void>;
   deleteModel?(modelName: string): Promise<void>;
+  /** Whether an installed model can look at pictures. */
+  canSee?(modelName: string): Promise<boolean>;
   unloadModel?(modelName: string): Promise<void>;
 }
 
@@ -84,6 +86,7 @@ function toOllamaMessages(messages: ChatMessage[]) {
       }));
     }
     if (m.name) base.name = m.name;
+    if (m.images?.length) base.images = m.images;
     return base;
   });
 }
@@ -108,6 +111,17 @@ export class OllamaProvider implements ModelProvider {
     if (isRemoteModelName(model) || this.remoteModels.get(model)) {
       throw new Error(`Security policy blocked "${model}": it runs on a remote server. Offline mode is active and cloud providers are disabled.`);
     }
+  }
+
+  async canSee(modelName: string): Promise<boolean> {
+    const res = await fetch(`${this.endpoint}/api/show`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: modelName }),
+      signal: AbortSignal.timeout(5000),
+    }).catch(() => null);
+    const json = res?.ok ? ((await res.json().catch(() => null)) as { capabilities?: string[] } | null) : null;
+    return Boolean(json?.capabilities?.includes('vision'));
   }
 
   async isAvailable(): Promise<boolean> {
@@ -165,6 +179,7 @@ export class OllamaProvider implements ModelProvider {
       },
     };
     if (settings.think !== undefined && THINKING_MODEL.test(settings.model)) body.think = settings.think;
+    if (settings.format) body.format = settings.format;
     if (tools.length > 0) {
       body.tools = toOllamaTools(tools);
     }

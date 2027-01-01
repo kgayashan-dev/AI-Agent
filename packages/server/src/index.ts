@@ -336,12 +336,12 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
         const backend = (body.backend as typeof config.defaultBackend) || config.defaultBackend;
 
         // Only ids of library pictures are accepted, never paths.
-        const wanted = (Array.isArray(body.pictures) ? body.pictures : []) as Array<{ id?: unknown; description?: unknown }>;
+        const wanted = (Array.isArray(body.pictures) ? body.pictures : []) as Array<{ id?: unknown; description?: unknown; role?: unknown }>;
         if (wanted.length > MAX_PICTURES) return sendJson(res, 400, { error: `Please add at most ${MAX_PICTURES} pictures to one message` });
         const library = wanted.length > 0 ? await assetLibrary.listLibrary({ category: 'photos' }) : [];
-        const pictures = wanted.flatMap(({ id, description }) => {
+        const pictures = wanted.flatMap(({ id, description, role }) => {
           const entry = library.find((e) => e.id === id);
-          return entry ? [{ id: entry.id, source: entry.filePath, description: String(description ?? '').replace(/\s+/g, ' ').trim().slice(0, 160) }] : [];
+          return entry ? [{ id: entry.id, source: entry.filePath, description: String(description ?? '').replace(/\s+/g, ' ').trim().slice(0, 160), ...(role === 'design' ? { role: 'design' as const } : {}) }] : [];
         });
         if (pictures.length < wanted.length) return sendJson(res, 400, { error: 'A picture is no longer in the library. Please add it again.' });
 

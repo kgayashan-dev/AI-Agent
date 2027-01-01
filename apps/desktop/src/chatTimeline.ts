@@ -11,7 +11,7 @@ export interface ChatItem {
   role: 'user' | 'assistant' | 'tool' | 'artifact';
   content: string;
   /** Pictures the user added to this message. */
-  pictures?: Array<{ id: string; description: string }>;
+  pictures?: Array<{ id: string; description: string; role?: 'design' }>;
   toolName?: string;
   /** Tool steps only. */
   step?: { kind: StepKind; target?: string; callId?: string; state: 'running' | 'done' | 'failed'; detail?: string };
@@ -26,7 +26,7 @@ export interface StoredMessage {
   id: string;
   role: string;
   content?: string;
-  pictures?: Array<{ id: string; description: string }>;
+  pictures?: Array<{ id: string; description: string; role?: 'design' }>;
   name?: string;
   timestamp: string;
   taskExecutionId?: string;

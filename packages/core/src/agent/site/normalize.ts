@@ -147,17 +147,27 @@ function fixPageLinks(html: string, plan: SitePlan): string {
 
 const block = (html: string, tag: string) => html.match(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?<\\/${tag}>`, 'i'))?.[0];
 
+/** Menu links to sections that the home page still has, written for the given page. */
+function sectionLinks(home: string, page: string, plan: SitePlan): string[] {
+  if (!plan.sectionLinks) return [];
+  const nav = block(block(home, 'header') ?? home, 'nav') ?? '';
+  const titles = plan.pages.map((p) => pageTitle(p).toLowerCase());
+  return Array.from(nav.matchAll(/<a\b[^>]*href=["'][^"'#]*#([\w-]+)["'][^>]*>([^<]+)<\/a>/gi))
+    .filter(([, id, label]) => new RegExp(`\\bid=["']${id}["']`).test(home) && !titles.includes(label.trim().toLowerCase()))
+    .map(([, id, label]) => `<a href="${page === plan.pages[0] ? '' : plan.pages[0]}#${id}">${label.trim()}</a>`);
+}
+
 /** Guarantees the header navigation lists every page, on every page. */
-export function ensureNavigation(html: string, page: string, plan: SitePlan): string {
+export function ensureNavigation(html: string, page: string, plan: SitePlan, home = html): string {
   if (plan.pages.length < 2) return html;
   const header = block(html, 'header');
   const nav = block(header ?? html, 'nav');
-  const markup = `<nav id="site-nav" class="site-nav" aria-label="Main">\n        ${navMarkup(plan, page)}\n      </nav>`;
+  const markup = `<nav id="site-nav" class="site-nav" aria-label="Main">\n        ${navMarkup(plan, page, sectionLinks(home, page, plan))}\n      </nav>`;
   const toggle = '<button id="menu-toggle" class="menu-toggle" type="button" aria-controls="site-nav" aria-expanded="false" aria-label="Menu">&#9776;</button>';
   const body = (withToggle: boolean) => (withToggle ? `${toggle}\n      ${markup}` : markup);
   if (nav) {
     const clean = html.replace(/[ \t]*<button\b[^>]*id=["']menu-toggle["'][^>]*>[\s\S]*?<\/button>\s*\n?/i, '');
-    return clean.replace(nav, body(true));
+    return clean.replace(nav, () => body(true));
   }
   if (header) return html.replace(/<\/header>/i, `      ${body(true)}\n    </header>`);
   return html.replace(/<body[^>]*>/i, (m) => `${m}\n    <header class="site-header">\n      <a class="logo" href="${plan.pages[0]}">${plan.siteName}</a>\n      ${body(true)}\n    </header>`);
@@ -170,7 +180,7 @@ export function composePage(home: string, main: string, page: string, plan: Site
     ? home.replace(/<main\b[^>]*>[\s\S]*<\/main>/i, () => `<main>\n${inner}\n    </main>`)
     : home.replace(/(<\/header>|<body[^>]*>)[\s\S]*?(?=<footer\b|<\/body>)/i, (_m, start) => `${start}\n    <main>\n${inner}\n    </main>\n    `);
   out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${pageTitle(page)} | ${plan.siteName}</title>`);
-  return ensureNavigation(out, page, plan);
+  return ensureNavigation(out, page, plan, home);
 }
 
 export function extractMain(text: string): string {

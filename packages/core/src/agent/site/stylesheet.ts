@@ -19,6 +19,8 @@ export interface DesignInput {
   /** Everything the user wrote about the project, in lower case. */
   requested: string;
   preferences: string[];
+  /** Colours and shapes of a design the user wants to follow. They are used as they are. */
+  look?: { page: string; main: string; button: string; bar?: string; serif: boolean; square: boolean };
 }
 
 // ---- colour arithmetic -----------------------------------------------------------------------
@@ -62,6 +64,7 @@ function ground(colour: string): string {
   return colour;
 }
 
+const isGrey = (hex: string) => Math.max(...rgb(hex)) - Math.min(...rgb(hex)) < 24;
 const isNeutralLight = (hex: string) => luminance(hex) >= 0.5 && Math.max(...rgb(hex)) - Math.min(...rgb(hex)) < 52;
 
 // ---- design settings -------------------------------------------------------------------------
@@ -89,8 +92,47 @@ const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua",
 const GEOMETRIC = 'Avenir, "Avenir Next", Montserrat, Corbel, "URW Gothic", system-ui, sans-serif';
 const ROUNDED = 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", Quicksand, "Arial Rounded MT Bold", system-ui, sans-serif';
 
+/** The settings for a followed design: each colour has the place it has in the picture. */
+function lookTokens(look: NonNullable<DesignInput['look']>): DesignTokens {
+  const surface = look.page;
+  const dark = luminance(surface) < 0.2;
+  const primary = ground(look.main);
+  const button = ground(look.button);
+  const alt = dark ? mix(surface, '#ffffff', 0.04) : mix(surface, primary, 0.05);
+  const card = dark ? mix(surface, '#ffffff', 0.09) : mix(surface, '#ffffff', 0.75);
+  const grounds = [surface, alt, card];
+  const text = readable(dark ? '#e6e8ec' : mix(INK, primary, 0.08), grounds, 10);
+  const control = grounds.every((g) => contrast(button, g) >= 1.4) ? button : readable(button, grounds, 3);
+  // A large coloured area opens the page only where the design has one: black, grey and the button colour stay out.
+  const coloured = !dark && primary !== button && !isGrey(primary);
+  const heroBg = coloured ? primary : surface;
+  const onHero = coloured ? readableOn(heroBg) : text;
+  const heroButton = [button, onHero].find((c) => contrast(c, heroBg) >= 1.8) ?? onHero;
+  const footerBg = dark ? mix(surface, '#000000', 0.35) : primary === button ? mix(primary, '#000000', 0.7) : primary;
+  return [
+    ['--primary', primary], ['--on-primary', readableOn(primary)],
+    ['--accent', button], ['--accent-2', button],
+    ['--control', ground(control)], ['--on-control', readableOn(ground(control))],
+    ['--surface', surface], ['--surface-alt', alt], ['--card', card],
+    ['--text', text], ['--muted', readable(mix(text, surface, 0.35), grounds, 4.5)],
+    ['--heading', text],
+    ['--link', readable(control, grounds, 4.5)],
+    ['--line', mix(surface, text, 0.14)], ['--field-line', readable(mix(surface, text, 0.4), [card], 3)],
+    ...(look.bar ? [['--header-background', ground(look.bar)], ['--on-header', readableOn(ground(look.bar))]] as DesignTokens : []),
+    ['--hero-background', heroBg], ['--on-hero', onHero],
+    ['--hero-button', heroButton], ['--on-hero-button', readableOn(heroButton)],
+    ['--footer-background', footerBg], ['--on-footer', readableOn(footerBg)],
+    ['--success', readable('#1b6e2c', grounds, 4.5)], ['--error', readable('#b00020', grounds, 4.5)],
+    ['--font-body', SANS], ['--font-heading', look.serif ? SERIF : SANS],
+    ['--heading-weight', look.serif ? '600' : '700'],
+    ['--radius', look.square ? '0rem' : '0.75rem'],
+    ['color-scheme', dark ? 'dark' : 'light'],
+  ];
+}
+
 /** The same request always gives the same design, so a later change never restyles a site by accident. */
 export function designTokens(d: DesignInput): DesignTokens {
+  if (d.look) return lookTokens(d.look);
   const says = (re: RegExp) => re.test(d.preferences.join(' '));
   const about = `${d.purpose} ${d.siteName}`;
   const subject = SUBJECTS.find(([re]) => re.test(d.purpose))?.[1] ?? SUBJECTS.find(([re]) => re.test(about))?.[1] ?? 'formal';
@@ -171,25 +213,25 @@ const BASE = `@layer base {
   :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 
   /* Header and navigation */
-  .site-header, body > header:has(nav) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 2rem; padding: 1rem var(--side); background: var(--surface); border-bottom: 1px solid var(--line); }
+  .site-header, body > header:has(nav) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 2rem; padding: 1rem var(--side); background: var(--header-background, var(--surface)); color: var(--on-header, var(--text)); border-bottom: 1px solid var(--line); }
   body > header:not(:has(nav), .site-header) { padding: 2.5rem var(--side) 0; }
-  .site-header :is(h1, h2, p), .logo { margin: 0; font-family: var(--font-heading); font-size: 1.35rem; font-weight: 700; letter-spacing: 0; color: var(--heading); text-decoration: none; }
+  .site-header :is(h1, h2, p), .logo { margin: 0; font-family: var(--font-heading); font-size: 1.35rem; font-weight: 700; letter-spacing: 0; color: var(--on-header, var(--heading)); text-decoration: none; }
   .logo a, .site-header :is(h1, h2, p) a { color: inherit; text-decoration: none; }
   /* Many pages wrap the header's content once more, and leave the site name without a class. */
   :is(.site-header, body > header) > div:only-child:has(> nav) { display: contents; }
   :is(.site-header, .site-header > div:only-child) > :is(span, strong, a, div):first-child:not(.logo, :has(nav, img)) { font-family: var(--font-heading); font-size: 1.35rem; font-weight: 700; color: var(--heading); text-decoration: none; }
   .logo img { width: auto; height: 2.5rem; }
   nav :is(ul, ol) { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin: 0; padding: 0; list-style: none; }
-  .site-nav a, header nav a { padding: 0.4rem 0; color: var(--text); font-weight: 500; text-decoration: none; border-bottom: 2px solid transparent; }
+  .site-nav a, header nav a { padding: 0.4rem 0; color: var(--on-header, var(--text)); font-weight: 500; text-decoration: none; border-bottom: 2px solid transparent; }
   .site-nav a:hover, header nav a:hover { border-bottom-color: var(--line); }
-  .site-nav a[aria-current="page"], header nav a[aria-current="page"] { color: var(--link); border-bottom-color: currentColor; }
+  .site-nav a[aria-current="page"], header nav a[aria-current="page"] { color: var(--on-header, var(--link)); border-bottom-color: currentColor; }
 
   /* Page sections run from edge to edge; their content keeps to a centred column */
   main { display: block; min-height: 60vh; }
   main:has(> section) > * { padding-inline: var(--side); }
   main > section, main:has(> section) > form { padding-block: clamp(3rem, 2rem + 3.5vw, 5.5rem); }
   body > section { padding: clamp(3rem, 2rem + 3.5vw, 5.5rem) var(--side); }
-  main > section:nth-of-type(odd):not(.hero, .page-hero, .cta) { background: var(--surface-alt); }
+  main > section:nth-of-type(odd):not(.hero, .page-hero, .cta, .band) { background: var(--surface-alt); }
   main:not(:has(> section)) { max-width: 46rem; margin-inline: auto; padding: 2.5rem 1.25rem 4rem; }
   section > :last-child { margin-bottom: 0; }
   section > :is(img, figure) { margin-block: 1.5rem; }
@@ -289,6 +331,44 @@ const BASE = `@layer base {
   :is(.site-footer, body > footer) :is(ul, ol) { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; padding: 0; list-style: none; }
   :is(.site-footer, body > footer) nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin-bottom: 1rem; }
   :is(.site-footer, body > footer) > :last-child { margin-bottom: 0; }
+
+  /* Blocks of a followed design. An id in :is() outweighs the general grid rules above. */
+  .band-plain { background: var(--surface); }
+  .band-tint { background: var(--surface-alt); }
+  .tiles, .numbers { display: grid; gap: 1.5rem; }
+  :is([class*="columns-"], #_) { grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 36rem) { :is([class*="columns-"]:not(.columns-1), #_) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 60rem) {
+    ${[3, 4, 5, 6].map((n) => `:is(.columns-${n}.columns-${n}, #_) { grid-template-columns: repeat(${n}, minmax(0, 1fr)); }`).join('\n    ')}
+  }
+  .centred > section:not(.split) > :is(h1, h2, .lead) { margin-inline: auto; text-align: center; }
+  .centred :is(.filters, .logos) { justify-content: center; }
+  .centred > .cart { text-align: center; }
+  .centred > .cart > :is(ul, p) { margin-inline: auto; text-align: start; }
+  .centred > .cart > p { max-width: 44rem; }
+  .centred > .cart > ul { max-width: 44rem; }
+  .centred :is(form, details) { margin-inline: auto; }
+  .centred > :is(.cta, .hero-plain) { text-align: center; }
+  .centred > :is(.cta, .hero-plain) > p { margin-inline: auto; }
+  main > .hero-cover { display: grid; min-height: clamp(26rem, 62vh, 40rem); padding: 0; }
+  .hero-cover > * { grid-area: 1 / 1; min-width: 0; }
+  .hero-cover > img { width: 100%; height: 100%; max-height: 44rem; margin: 0; aspect-ratio: auto; object-fit: cover; border-radius: 0; }
+  .hero-cover > .hero-text { z-index: 1; display: grid; align-content: end; justify-items: start; padding: 3rem var(--side); background: linear-gradient(rgb(0 0 0 / 0.25), rgb(0 0 0 / 0.7)); color: #ffffff; }
+  .hero-cover .btn { background: var(--control); color: var(--on-control); }
+  @media (min-width: 52rem) { .picture-first > img { order: -1; } }
+  .tile { position: relative; margin: 0; overflow: hidden; border-radius: var(--radius); }
+  .tile > img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+  .tile > figcaption { position: absolute; inset: auto 0 0; padding: 2.5rem 1.25rem 1rem; background: linear-gradient(transparent, rgb(0 0 0 / 0.75)); color: #ffffff; font-size: 1.25rem; font-weight: 700; }
+  .numbers { padding: 0; list-style: none; text-align: center; }
+  .numbers > li { color: var(--muted); }
+  .numbers strong { display: block; font-size: 2.5rem; line-height: 1.2; color: var(--link); }
+  .logos { display: flex; flex-wrap: wrap; gap: 1rem 3rem; padding: 0; list-style: none; font-size: 1.25rem; font-weight: 700; color: var(--muted); }
+  .card > .price { font-size: 1.5rem; font-weight: 700; color: var(--text); }
+  figure.card { margin: 0; }
+  figure.card > blockquote { margin: 0 0 1rem; }
+  figure.card > figcaption { font-weight: 600; }
+  main form.newsletter { grid-template-columns: minmax(0, 1fr) auto; gap: 0.75rem; max-width: 34rem; }
+  .newsletter > :is(label, p) { grid-column: 1 / -1; margin: 0; }
 
   @media (prefers-reduced-motion: no-preference) {
     .btn, button { transition: filter 0.15s, background-color 0.15s; }

@@ -159,6 +159,8 @@ export interface InferenceSettings {
   promptCaching: boolean;
   /** false turns hidden reasoning off on models that support it; undefined keeps the model default. */
   think?: boolean;
+  /** Limits the answer to one JSON value, where the local runtime supports it. */
+  format?: 'json';
 }
 
 export interface ToolCall {
@@ -176,7 +178,9 @@ export interface ChatMessage {
   name?: string;
   timestamp?: string;
   /** Pictures the user added to this message. */
-  pictures?: Array<{ id: string; description: string }>;
+  pictures?: Array<{ id: string; description: string; role?: 'design' }>;
+  /** Pictures for a model that can see, as base64. Never stored with the conversation. */
+  images?: string[];
   /** Development task this reply reports on, with its outcome as decided by the application. */
   taskExecutionId?: string;
   taskStatus?: TaskStatus;
@@ -425,6 +429,42 @@ export interface ProjectPicture {
   description: string;
 }
 
+export type DesignLayout =
+  | 'hero_picture' | 'hero_split' | 'hero_text' | 'products' | 'tiles' | 'cards' | 'picture_left' | 'picture_right' | 'steps' | 'numbers'
+  | 'quotes' | 'prices' | 'questions' | 'logos' | 'gallery' | 'form' | 'newsletter' | 'banner' | 'text';
+
+export interface DesignSection {
+  heading: string;
+  layout: DesignLayout;
+  items: number;
+  /** How many items stand side by side on a wide screen. */
+  columns: number;
+  /** Titles of the items, as far as they could be read. */
+  labels: string[];
+}
+
+/** What was understood from a picture of a design. The picture itself never becomes part of a project. */
+export interface DesignReference {
+  subject: string;
+  name: string;
+  style: string[];
+  /** Measured in the picture, as #rrggbb. */
+  colours: { page: string; main: string; button: string };
+  /** Colour of the menu bar, when it differs from the page. */
+  bar?: string;
+  serif: boolean;
+  square: boolean;
+  centred: boolean;
+  navigation: string[];
+  cart: boolean;
+  filters: boolean;
+  sections: DesignSection[];
+  /** The model that read the picture. */
+  readBy: string;
+  /** The first version is finished. Later changes may move away from the picture. */
+  built?: boolean;
+}
+
 export interface ProjectSpecification {
   id: string;
   projectId?: string;
@@ -446,6 +486,8 @@ export interface ProjectSpecification {
   requiredAssets: string[];
   /** The user's own pictures for this project. */
   pictures?: ProjectPicture[];
+  /** A design the user wants to follow. */
+  design?: DesignReference;
   userApprovedDecisions: string[];
   outstandingClarifications: string[];
   acceptanceCriteria: string[];

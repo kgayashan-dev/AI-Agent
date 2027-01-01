@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { ArrowUp, Bot, ChevronDown, ClipboardList, Eye, ImagePlus, MessageCircle, MessageCircleQuestion, Square, Users, X, Zap, type LucideIcon } from 'lucide-react';
-import type { Attachment } from '../pictures.js';
+import { type Attachment, type PictureRole, roleOf } from '../pictures.js';
 import { cx, IconButton, isEnter, Menu } from './ui.js';
 
 export type OperatingMode = 'chat' | 'ask' | 'plan' | 'agent' | 'autonomous' | 'review';
@@ -42,6 +42,7 @@ interface ComposerProps {
   preparing: boolean;
   onAddPictures: (files: File[]) => void;
   onDescribePicture: (key: string, description: string) => void;
+  onPictureRole: (key: string, role: PictureRole) => void;
   onRemovePicture: (key: string) => void;
 }
 
@@ -56,6 +57,7 @@ export function Composer(p: ComposerProps) {
   const pill = 'inline-flex h-7 min-w-0 items-center gap-1.5 rounded-lg px-2 text-ui text-muted transition-colors hover:bg-hover hover:text-ink';
   const canSend = Boolean(p.value.trim()) && !p.running && !p.busyElsewhere && !p.preparing;
   const building = usesPictures(p.mode);
+  const roles = p.pictures.map((a) => roleOf(a, p.pictures.length, p.value));
 
   return (
     <form
@@ -70,34 +72,45 @@ export function Composer(p: ComposerProps) {
           <legend className="sr-only">Pictures for the website</legend>
           <ul className="flex max-h-44 flex-wrap gap-2 overflow-y-auto">
             {p.pictures.map((a, i) => (
-              <li key={a.key} className="flex w-64 items-center gap-2 rounded-lg border border-line bg-canvas p-1.5">
+              <li key={a.key} className="flex w-72 items-center gap-2 rounded-lg border border-line bg-canvas p-1.5">
                 <img src={a.url} alt="" className="h-11 w-11 shrink-0 rounded-md object-cover" />
-                <label className="min-w-0 flex-1 text-xs text-faint">
-                  What picture {i + 1} shows
-                  <input
-                    type="text"
-                    name={`picture-${i + 1}`}
-                    value={a.description}
-                    maxLength={160}
-                    autoComplete="off"
-                    title={a.name}
-                    placeholder="For example: our terrace"
-                    onChange={(e) => p.onDescribePicture(a.key, e.target.value)}
-                    onKeyDown={(e) => {
-                      // Enter here means "done with this field", not "send".
-                      if (!isEnter(e)) return;
-                      e.preventDefault();
-                      input.current?.focus();
-                    }}
-                    className="block w-full truncate bg-transparent text-ui text-ink outline-none placeholder:text-faint"
-                  />
-                </label>
+                <div className="min-w-0 flex-1">
+                  <select
+                    aria-label={`Use of picture ${i + 1}`}
+                    value={roles[i]}
+                    onChange={(e) => p.onPictureRole(a.key, e.target.value as PictureRole)}
+                    className="-ml-1 block max-w-full rounded bg-canvas py-0.5 text-xs text-muted hover:text-ink"
+                  >
+                    <option value="picture">Picture for the site</option>
+                    <option value="design">Design to follow</option>
+                  </select>
+                  {roles[i] === 'design' ? <p className="truncate text-ui text-ink" title={a.name}>{a.name}</p> : (
+                    <input
+                      type="text"
+                      aria-label={`What picture ${i + 1} shows`}
+                      name={`picture-${i + 1}`}
+                      value={a.description}
+                      maxLength={160}
+                      autoComplete="off"
+                      title={a.name}
+                      placeholder="What it shows, e.g. our terrace"
+                      onChange={(e) => p.onDescribePicture(a.key, e.target.value)}
+                      onKeyDown={(e) => {
+                        // Enter here means "done with this field", not "send".
+                        if (!isEnter(e)) return;
+                        e.preventDefault();
+                        input.current?.focus();
+                      }}
+                      className="block w-full truncate bg-transparent text-ui text-ink outline-none placeholder:text-faint"
+                    />
+                  )}
+                </div>
                 <IconButton icon={X} label={`Remove picture ${i + 1}${a.description ? `: ${a.description}` : ''}`} onClick={() => { p.onRemovePicture(a.key); input.current?.focus(); }} />
               </li>
             ))}
           </ul>
           <p className="pt-2 text-xs text-faint">
-            {building ? 'The description decides where a picture goes. Pictures stay on this computer.' : 'Pictures are sent only in Agent or Autonomous mode.'}
+            {building ? (roles.includes('design') ? 'NEXORA reads the design, shows you what it understood, and builds after your OK. It stays on this computer.' : 'The description decides where a picture goes. Pictures stay on this computer.') : 'Pictures are sent only in Agent or Autonomous mode.'}
           </p>
         </fieldset>
       )}
@@ -140,7 +153,7 @@ export function Composer(p: ComposerProps) {
                 e.target.value = '';
               }}
             />
-            <IconButton icon={ImagePlus} label="Add pictures for a website" disabled={p.preparing} onClick={() => picker.current?.click()} />
+            <IconButton icon={ImagePlus} label="Add pictures or a design" disabled={p.preparing} onClick={() => picker.current?.click()} />
           </>
         )}
         <Menu

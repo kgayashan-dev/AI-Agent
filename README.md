@@ -57,6 +57,7 @@ The live acceptance scenarios use a real model and take minutes. See [docs/accep
 - A site made by an earlier version keeps its old look until you say `redesign this website`. Its text stays as it is.
 - Add your own pictures with the picture button, by pasting, or by dropping them on the window (JPEG, PNG, WebP or GIF, up to 20 per message). The description you give decides where a picture goes, because the model cannot see it. Without a fitting picture, a site shows a generated pattern.
 - Added pictures are stored in `~/NEXORA-Workspace/Asset-Library/photos`. They are redrawn first, which removes hidden data such as the location. Only pictures that a page shows are in the ZIP.
+- To get a website like a picture of a page (a screenshot or a UI design), add it and choose **Design to follow**. NEXORA reads it with a local model that can see, shows you the sections, colours and texts it found, and builds only after you agree. You can correct the list in plain words first, for example "remove section 2". The result is similar, not an exact copy. This needs a model such as `qwen3.5:9b` (`ollama pull qwen3.5:9b`, about 8 GB).
 - After the browser tests, NEXORA also measures how the pages look (contrast, text size, overlaps, blurred pictures and more) and lists what may look wrong. This never decides whether a site passes.
 - Contact details on generated pages are made-up examples.
 - Commands are confined by the operating system on macOS only. On Linux and Windows, commands that run project code always ask first.

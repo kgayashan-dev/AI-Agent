@@ -2,6 +2,7 @@ import { ProjectSpecification, SiteFeature } from '../types.js';
 import type { BrowserQaReport, QaCheckId } from '../browser/qa.js';
 import type { Defect } from './site/checks.js';
 import { planSite } from './site/contract.js';
+import { colourName } from './colours.js';
 import { pageTitle } from './spec.js';
 
 export type VerificationLevel =
@@ -136,7 +137,8 @@ function requirementSources(spec: ProjectSpecification): RequirementSource[] {
   }
   if (plan.pages.length > 1) add('REQ-NAV', 'Navigation between all pages', plan.pages, 'browser_qa', 'Every page links to every other page, the links can be clicked, and the menu opens on a phone', ['navigation', 'mobile_navigation']);
   add('REQ-RESPONSIVE', 'Desktop and mobile layout', spec.singleFile ? plan.pages : [plan.css], 'browser_qa', 'No horizontal overflow at 390px and all text readable against its background', ['responsive', 'readable_text']);
-  if (plan.palette.length > 0) add('REQ-COLOURS', `Colour scheme: ${spec.colors.join(' and ')}`, spec.singleFile ? plan.pages : [plan.css], 'browser_qa', 'Requested colours are visible in the rendered pages', ['palette']);
+  if (plan.palette.length > 0) add('REQ-COLOURS', `Colour scheme: ${spec.colors.map(colourName).join(spec.colors.length > 2 ? ', ' : ' and ')}`, spec.singleFile ? plan.pages : [plan.css], 'browser_qa', 'Requested colours are visible in the rendered pages', ['palette']);
+  if (spec.design && !spec.design.built) add('REQ-DESIGN', `The ${spec.design.sections.length} sections of the design, in the same order`, [plan.pages[0]], 'dom_check', 'Every agreed section is on the page, in its place and with its number of items');
   if (!spec.features.includes('todo_list')) add('REQ-IMAGES', 'Local images', plan.pages, 'browser_qa', 'Every image loads without internet access', ['images'], 'medium');
   const featureChecks: Partial<Record<SiteFeature, [string, string, QaCheckId[]]>> = {
     contact_form: ['REQ-FORM', 'Contact form', ['contact_form']],
@@ -173,7 +175,7 @@ export function evaluateRequirements(spec: ProjectSpecification, evidence: Requi
     // Page requirements own the static defects of their page; shared behaviour is judged by its checks.
     const own = src.id.startsWith('REQ-PAGE-') || checks.length === 0 ? evidence.defects.filter((d) => files.includes(d.file)) : [];
     if (own.length > 0) return { ...item, status: 'failed', testResult: own.map((d) => d.message).join('; '), defects: own.map((d) => d.message) };
-    if (checks.length === 0) return { ...item, status: 'verified', testResult: 'Present, complete, syntax checked' };
+    if (checks.length === 0) return { ...item, status: 'verified', testResult: src.id === 'REQ-DESIGN' ? 'Every section is present, in order and with its items' : 'Present, complete, syntax checked' };
     const qa = evidence.browserQa;
     if (!qa || !qa.available) return { ...item, status: qa ? 'not_executed' : 'implemented', testResult: qa ? qa.notes : 'Written, not tested yet' };
     const relevant = qa.checks.filter((c) => checks.includes(c.id) && (!src.id.startsWith('REQ-PAGE-') || c.page === files[0]));

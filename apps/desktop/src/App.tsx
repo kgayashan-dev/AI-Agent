@@ -3,7 +3,7 @@ import { ChevronDown, FileDiff, FolderOpen, FolderSearch, PanelLeft, PanelRight,
 import { API, call, readEvents, uploadPicture } from './api.js';
 import { applyEvent, type ChatItem, keepSteps, restoreTimeline } from './chatTimeline.js';
 import { type DiffEntry, groupByFile } from './diff.js';
-import { type Attachment, MAX_PICTURES, prepare, type SentPicture } from './pictures.js';
+import { type Attachment, chooseRole, MAX_PICTURES, prepare, roleOf, type SentPicture } from './pictures.js';
 import { type AgentActivityItem, AgentActivityPanel } from './components/AgentActivityPanel.js';
 import { ApprovalCard, type ApprovalReq, type ApprovalScope } from './components/ApprovalCard.js';
 import { type ArtifactItem, revealLabel } from './components/ArtifactCard.js';
@@ -281,7 +281,7 @@ function Workspace() {
       setPreparing(list.length > 0);
       try {
         // One after another: each upload updates the same library index.
-        for (const a of list) pictures.push({ id: await uploadPicture(a), description: a.description.trim() });
+        for (const a of list) pictures.push({ id: await uploadPicture(a), description: a.description.trim(), ...(roleOf(a, list.length, text) === 'design' ? { role: 'design' as const } : {}) });
       } finally {
         setPreparing(false);
       }
@@ -511,7 +511,7 @@ function Workspace() {
                   <button type="button" className="text-accent-ink hover:underline" onClick={() => void attempt(() => select(run.id))}>Show it</button>
                 </p>
               )}
-              {dropping && <p role="status" className="rounded-xl border border-dashed border-accent px-3 py-2 text-center text-ui text-accent-ink">Drop pictures to use them on your website</p>}
+              {dropping && <p role="status" className="rounded-xl border border-dashed border-accent px-3 py-2 text-center text-ui text-accent-ink">Drop pictures for your website, or a design to follow</p>}
               <Composer
                 value={drafts[view.id] ?? ''}
                 onChange={(text) => setDrafts((d) => ({ ...d, [view.id]: text }))}
@@ -531,6 +531,7 @@ function Workspace() {
                 preparing={preparing}
                 onAddPictures={addPictures}
                 onDescribePicture={(key, description) => changePictures((list) => list.map((a) => (a.key === key ? { ...a, description } : a)))}
+                onPictureRole={(key, role) => changePictures((list) => chooseRole(list, key, role))}
                 onRemovePicture={(key) => {
                   const gone = attached[view.id]?.find((a) => a.key === key);
                   if (gone) URL.revokeObjectURL(gone.url);

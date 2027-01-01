@@ -456,6 +456,21 @@ async function inspectSite(
         })()`)) as { ok: boolean; how: string };
         add('mobile_navigation', file, menu.ok, menu.ok ? menu.how : `On a phone (390px) ${menu.how}`);
       }
+      else {
+        // A page on its own can have a menu as well, with links to its sections.
+        const menu = (await page.evaluate(`(async () => { ${PAGE_LIB}
+          const button = document.getElementById('menu-toggle');
+          const links = Array.from(document.querySelectorAll('#site-nav a[href]'));
+          if (!button || links.length === 0) return null;
+          if (!visible(button)) return links.every(visible);
+          button.click();
+          await tick(400);
+          const ok = links.every(visible);
+          button.click();
+          return ok;
+        })()`)) as boolean | null;
+        if (menu !== null) add('mobile_navigation', file, menu, menu ? 'The menu shows its links' : 'On a phone (390px) the menu button does not show the links');
+      }
       if (screenshotDir) {
         const shot = path.join(screenshotDir, `${file.replace(/\.html?$/i, '').replace(/[^\w-]/g, '_')}-mobile.png`);
         await page.screenshot({ path: shot, fullPage: true });

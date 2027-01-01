@@ -6,15 +6,44 @@ export interface Attachment {
   /** Address of the preview. Released when the picture is sent or removed. */
   url: string;
   description: string;
+  /** What the user chose. Without a choice, the message decides. */
+  role?: PictureRole;
 }
+
+/** A picture goes onto the site, or it shows what the site should look like. */
+export type PictureRole = 'picture' | 'design';
 
 export interface SentPicture {
   id: string;
   description: string;
+  role?: 'design';
+}
+
+const SHOWS_A_DESIGN = [
+  /\b(?:refer(?:ring)?(?:\s+to)?|follow(?:ing)?|copy|clone|recreate|replicate|based\s+on|according\s+to|same\s+as|similar\s+to|looks?\s+like|(?<!\b(?:would|d|i|we|you)\s+)like)\s+(?:(?:this|that|the|these|my|attached|same)\s+){1,3}(?:image|picture|photo|design|ui|screen|screenshot|mock-?up|layout|template|page|site|website)\b/i,
+  /\b(?:looks?|something|exactly|just|web\s?site|site|page|ui|design|it)\s+like\s+(?:this|that)\b/i,
+  /\b(?:this|attached|my)\s+(?:ui|design|mock-?up|wireframe|layout)\b/i,
+];
+const DESIGN_FILE = /(?:^|[^a-z])(?:ui|ux|mock-?ups?|wireframes?|figma)(?![a-z])/i;
+
+/**
+ * What each picture is for. A single picture sent with "build a site like this" is a design. Taken for a
+ * photo, it would end up on the page.
+ */
+export function roleOf(a: Pick<Attachment, 'role' | 'name'>, all: number, message: string): PictureRole {
+  if (a.role) return a.role;
+  return all === 1 && (DESIGN_FILE.test(a.name) || SHOWS_A_DESIGN.some((re) => re.test(message))) ? 'design' : 'picture';
+}
+
+/** Sets what a picture is for. There is one design at a time, so another one becomes a picture again. */
+export function chooseRole(list: Attachment[], key: string, role: PictureRole): Attachment[] {
+  return list.map((a) => (a.key === key ? { ...a, role } : role === 'design' && a.role === 'design' ? { ...a, role: 'picture' } : a));
 }
 
 export const MAX_PICTURES = 20;
 const LONGEST_SIDE = 1920;
+/** A picture of a whole page is long. Made as small as a photo, its text could not be read. */
+const LONGEST_PAGE = 7000;
 
 /** What the file name says about a picture. Camera and screenshot names say nothing. */
 export function describeFileName(name: string): string {
@@ -36,7 +65,7 @@ export function describeFileName(name: string): string {
 export async function prepare(file: File): Promise<Attachment> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => null);
   if (!bitmap) throw new Error(`“${file.name}” cannot be read as a picture. JPEG, PNG, WebP and GIF work. Save an iPhone HEIC photo as JPEG first.`);
-  const scale = Math.min(1, LONGEST_SIDE / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, LONGEST_SIDE / bitmap.width, (bitmap.height > bitmap.width * 1.8 ? LONGEST_PAGE : LONGEST_SIDE) / bitmap.height);
   const canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();

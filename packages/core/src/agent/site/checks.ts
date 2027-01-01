@@ -3,6 +3,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { ProjectSpecification } from '../../types.js';
 import { detectIncompleteImplementations } from '../requirements.js';
+import { checkDesignPage } from './designPage.js';
 import { FEATURE_CONTRACTS, featuresOn, planSite, requiredIds, SitePlan } from './contract.js';
 
 export type DefectCode =
@@ -78,6 +79,8 @@ function checkHtml(file: string, html: string, all: ReadonlySet<string>, plan: S
     const want = spec.minProducts ?? 2;
     if (cards < want) add('requirement', `${file} shows ${cards} product(s); at least ${want} are required`);
   }
+  // Until the first version is finished, the home page has to match the design that was agreed.
+  if (spec.design && !spec.design.built && file === plan.pages[0]) for (const message of checkDesignPage(html, spec.design)) add('requirement', `${file}: ${message}`);
   return out;
 }
 
