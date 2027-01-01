@@ -244,7 +244,8 @@ export function mergeProjectSpecification(
     summary.push(`name: ${name}`);
   }
 
-  const colors = extractColors(text);
+  // "Olive Court" and "Blue Lagoon" are names, not colour schemes.
+  const colors = extractColors(spec.projectName ? text.replaceAll(spec.projectName, ' ') : text);
   if (colors.length > 0 && colors.join() !== spec.colors.join()) {
     const additive = spec.colors.length > 0 && /\b(also|add|as\s+well|accent)\b/i.test(text) && !/\b(change|replace|instead|switch)\b/i.test(text);
     // "change red to navy" and "navy instead of red" both mention the colour that is going away.

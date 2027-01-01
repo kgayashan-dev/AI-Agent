@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { detectIncompleteImplementations, FEATURE_CONTRACTS, mergeProjectSpecification, normalizeHtml, planSite, runWebsiteBrowserQa } from './index.js';
-import { CSS, FORM, harness, page, para, projectsIn, roots, siteModel, toolsUsed } from './testing/harness.js';
+import { FORM, harness, ownBox, page, para, projectsIn, roots, siteModel, toolsUsed } from './testing/harness.js';
 
 describe('A: ordinary conversation', () => {
   it('answers without tools, projects, plans or completion claims', async () => {
@@ -73,10 +73,16 @@ describe('cancellation and recovery', { concurrency: true }, () => {
 
   it('retries a file whose output was cut off instead of saving half of it', async () => {
     let cut = 0;
-    const h = await harness(siteModel((p) => (p.startsWith('Write the complete stylesheet') && cut++ === 0 ? () => [{ type: 'text', text: '```css\nbody { color: #222; } .hero { back' }, { type: 'done', truncated: true }] : undefined)));
+    const h = await harness(siteModel((p) => {
+      if (p.startsWith('Write the main content of the "About"')) return ownBox();
+      if (!p.startsWith('Write extra CSS rules')) return undefined;
+      return cut++ === 0 ? () => [{ type: 'text', text: '```css\n.promise-box { padding: 1rem; } .promise-box h3 { col' }, { type: 'done', truncated: true }] : '```css\n.promise-box { padding: 2rem; }\n```';
+    }));
     const r = await h.say('Build a business website in maroon and white with Home and About pages.');
     assert.equal(r.taskStatus, 'completed', r.reply);
     assert.equal(cut, 2);
+    const css = await fs.readFile(path.join(h.session.activeProjectRoot!, 'style.css'), 'utf-8');
+    assert.match(css, /\.promise-box \{ padding: 2rem; \}\s*$/);
   });
 
   it('tests again instead of rewriting a page when the browser test ran out of time', async () => {
@@ -101,14 +107,14 @@ describe('cancellation and recovery', { concurrency: true }, () => {
 
   it('corrects invisible headings itself and keeps the rest of the stylesheet', async () => {
     let stylesheets = 0;
-    const maroonOnMaroon = CSS.replace(',.hero h1{color:var(--w)}', '{color:var(--w)}\nh1,h2{color:var(--m);letter-spacing:0.5px}');
-    const h = await harness(siteModel((p) => (/stylesheet|Fix style\.css/.test(p.slice(0, 80)) ? (stylesheets++, maroonOnMaroon) : undefined)));
+    const maroonOnMaroon = '```css\n.promise-box { background: #800000; padding: 2rem; }\n.promise-box h3 { color: #800000; letter-spacing: 0.5px; }\n.promise-box p { color: #fff; }\n```';
+    const h = await harness(siteModel((p) => (/extra CSS|Fix style\.css/.test(p.slice(0, 80)) ? (stylesheets++, maroonOnMaroon) : p.startsWith('Write the main content of the "About"') ? ownBox() : undefined)));
     const r = await h.say('Build a business website in maroon and white with Home and About pages.');
     assert.equal(r.taskStatus, 'completed', r.reply);
     assert.equal(stylesheets, 1, 'no second model call');
     const css = await fs.readFile(path.join(h.session.activeProjectRoot!, 'style.css'), 'utf-8');
     assert.match(css, /letter-spacing/);
-    assert.match(css, /body section\.hero h1 \{ color: #ffffff; \}/);
+    assert.match(css, /body div\.promise-box h3 \{ color: #ffffff; \}/);
     assert.doesNotMatch(r.reply, /standard version/);
   });
 });

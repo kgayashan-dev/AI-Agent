@@ -39,7 +39,7 @@ export function buildSiteReply(i: SiteReplyInput): string {
     demo.length > 0 ? `${demo.length === 2 ? 'The contact form and checkout are demonstrations' : demo[0] === 'checkout' ? 'The checkout is a demonstration' : 'The contact form is a demonstration'}: nothing is sent or charged.` : '',
     chosen.length > 0 && !i.change ? `You had not specified everything, so I chose: ${chosen.join('; ')}.` : '',
     result.existingFiller.length > 0 ? `The site still has filler text from before that you should replace:\n${bullets(result.existingFiller)}` : '',
-    result.standardFiles.length > 0 ? `The model could not get ${result.standardFiles.map((f) => `\`${f}\``).join(' and ')} right in two attempts, so I used NEXORA’s standard version, which is plainer than a custom one.` : '',
+    result.standardFiles.length > 0 ? `The model could not get ${result.standardFiles.map((f) => `\`${f}\``).join(' and ')} right in two attempts, so I used NEXORA’s standard version.` : '',
     app ? '' : !i.change ? `${spec.projectName ? '' : `You did not give a name, so the site is called “${planSite(spec).siteName}”. `}Contact details and facts on the pages are made-up examples; please replace them with your own.` : result.filesWritten.some((f) => /\.html?$/i.test(f)) ? 'Any names, quotes or figures I added that did not come from you are made-up examples. Please replace them before you publish the site.' : '',
     i.artifact ? `Download: **${i.artifact.filename}** (${i.artifact.fileCount ? `${count(i.artifact.fileCount)}, ` : ''}${kb(i.artifact.fileSize)}).` : '',
     `Project folder: \`${i.projectDir}\``,

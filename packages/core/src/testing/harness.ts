@@ -26,6 +26,8 @@ const HOME = `\`\`\`html
 export const page = (title: string, extra = '') => `\`\`\`html
 <main><section class="page-hero"><h1>${title}</h1><p>${para}</p></section><section><h2>${title} in detail</h2><p>${para}</p>${extra}</section></main>
 \`\`\``;
+/** A page whose own class the base stylesheet does not know, so the model is asked for a rule. */
+export const ownBox = () => page('About', `<div class="promise-box"><h3>Our promise</h3><p>${para}</p></div>`);
 export const FORM = '<form id="contact-form" novalidate><label for="name">Name</label><input id="name" name="name" type="text" required><label for="email">Email</label><input id="email" name="email" type="email" required><label for="message">Message</label><textarea id="message" name="message" required></textarea><button type="submit" class="btn">Send Message</button><p id="form-status" role="status" aria-live="polite"></p></form>';
 export const CSS = '```css\n:root{--m:#800000;--w:#ffffff}\nbody{margin:0;font-family:sans-serif;color:#222;background:var(--w)}\n.site-header,.hero,.page-hero,.site-footer{background:var(--m);color:var(--w);padding:24px}\n.site-header a,.site-footer a,.hero h1{color:var(--w)}\n.btn{background:var(--m);color:var(--w);border:1px solid var(--w);padding:10px 16px;display:inline-block}\nsection{padding:24px}\nimg{max-width:100%}\nlabel{display:block}\n```';
 const JS = '```js\n' + FEATURE_CONTRACTS.contact_form!.js + '\n```';
