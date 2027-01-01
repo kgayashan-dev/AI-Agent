@@ -1,3 +1,4 @@
+import zlib from 'node:zlib';
 import { after } from 'node:test';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -56,7 +57,7 @@ export interface Harness {
   projects: ProjectRegistry;
   events: AgentEvent[];
   approvals: string[];
-  say: (prompt: string, o?: { mode?: OperatingMode; signal?: AbortSignal; session?: SessionState }) => Promise<OrchestratorResult>;
+  say: (prompt: string, o?: { mode?: OperatingMode; signal?: AbortSignal; session?: SessionState; pictures?: Array<{ id: string; source: string; description: string }> }) => Promise<OrchestratorResult>;
   restart: (reply?: Reply) => Promise<Harness>;
 }
 
@@ -100,7 +101,7 @@ export async function harness(reply: Reply, existing?: { root: string; sessionId
     say: async (prompt, o = {}) => {
       h.events = [];
       return orchestrator.run({
-        session: o.session ?? session, userPrompt: prompt, mode: o.mode ?? 'agent', settings: buildInferenceSettings('coding', 'qwen2.5-coder:7b'), signal: o.signal,
+        session: o.session ?? session, userPrompt: prompt, pictures: o.pictures, mode: o.mode ?? 'agent', settings: buildInferenceSettings('coding', 'qwen2.5-coder:7b'), signal: o.signal,
         requestApproval: async (req) => {
           h.approvals.push(req.commandOrAction);
           return { scope: 'deny', decidedBy: 'user' };
@@ -124,3 +125,21 @@ export const TEST_B = [
   'Include an interactive contact form and provide the completed project as a ZIP.',
 ];
 
+/** A real PNG of one colour. */
+export function png(width = 800, height = 600): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(zlib.crc32(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  const rows = Buffer.alloc((width * 3 + 1) * height, 120);
+  for (let y = 0; y < height; y++) rows[y * (width * 3 + 1)] = 0;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
+}

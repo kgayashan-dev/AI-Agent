@@ -2,6 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { SiteFeature } from '../types.js';
+import { APPEARANCE_SCRIPT, AppearanceFinding } from './appearance.js';
 
 export type QaCheckId =
   | 'page_loads'
@@ -56,6 +57,8 @@ export interface BrowserQaReport {
   mobileOverflow: boolean;
   /** A readable colour for each element whose text could not be told apart from its background. */
   contrastFixes?: Array<{ selector: string; color: string }>;
+  /** Signs that something looks wrong. Undefined when this was not measured. They do not affect `passed`. */
+  appearance?: AppearanceFinding[];
   /** Buttons that were clicked and did nothing. */
   deadButtons?: Array<{ page: string; label: string }>;
   screenshots: string[];
@@ -303,6 +306,13 @@ async function inspectSite(
   const catalogueSize = new Map<string, number>();
   const formPages: Array<{ file: string; index: number }> = [];
   let paletteSeen: number[][] = [];
+  const looks: AppearanceFinding[] = [];
+  let looked = 0;
+  const look = async (page: PageLike, file: string, screen: AppearanceFinding['screen']) => {
+    const found = (await page.evaluate(`(() => { ${PAGE_LIB} ${APPEARANCE_SCRIPT} })()`)) as Array<Pick<AppearanceFinding, 'kind' | 'items'>>;
+    looks.push(...found.map((f) => ({ page: file, screen, ...f })));
+    looked++;
+  };
 
   // Pages are independent, so they are inspected side by side.
   await Promise.all(pages.map(async (file) => {
@@ -401,6 +411,8 @@ async function inspectSite(
         report.screenshots.push(shot);
       }
 
+      await look(page, file, 'desktop');
+
       // Links styled as actions and plain buttons must do something when clicked.
       const dead = await findDeadButtons(page, dialogs, baseUrl + file, features);
       if (dead.dead.length > 0) (report.deadButtons ??= []).push(...dead.dead.map((l) => ({ page: file, label: l })));
@@ -423,6 +435,7 @@ async function inspectSite(
         }).slice(0, 3).map((el) => el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''));
         return { scroll: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > w + 8, wide };
       })()`)) as { scroll: boolean; wide: string[] };
+      await look(page, file, 'phone');
       if (audit.cut.length > 0) add('responsive', file, false, `Text is cut off at the edge of a desktop window (1280px): ${audit.cut.join(', ')}`);
       const overflows = overflow.scroll || overflow.wide.length > 0;
       if (overflows) report.mobileOverflow = true;
@@ -456,6 +469,12 @@ async function inspectSite(
     }
   }));
   const pageOrder = (f: string) => pages.indexOf(f);
+  // What is wrong on a desktop as well is not repeated for the phone.
+  if (looked === pages.length * 2) {
+    report.appearance = looks
+      .filter((l) => l.screen === 'desktop' || !looks.some((d) => d.screen === 'desktop' && d.page === l.page && d.kind === l.kind))
+      .sort((a, b) => pageOrder(a.page) - pageOrder(b.page) || a.screen.localeCompare(b.screen));
+  }
   report.pagesTested.sort((a, b) => pageOrder(a) - pageOrder(b));
   report.checks.sort((a, b) => pageOrder(a.page) - pageOrder(b.page));
   formPages.sort((a, b) => pageOrder(a.file) - pageOrder(b.file) || a.index - b.index);

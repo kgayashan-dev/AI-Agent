@@ -101,7 +101,19 @@ Generated sites are not always entirely the model's work. This is deliberate, an
 - The look of a new site comes from `stylesheet.ts`: design settings worked out from the requested colours, style and purpose, with calculated contrast, and base styles in a cascade layer. The model is asked only for rules about classes the base does not cover, or for a look the settings cannot express. Its other rules are dropped, and it never sees or rewrites the base.
 - A change of colours replaces the settings and redraws the generated pictures, without a model call. Other styling changes are added after the base. A site with a stylesheet from elsewhere, or from an earlier version, is still edited as a whole file.
 - If the model fails twice on the script or stylesheet, the third attempt uses known-good code from `contract.ts`, or the base stylesheet without added rules, and the reply names those files.
-- Pictures are generated SVG patterns in the site's colours, not photographs. They do not show the product or person they stand for.
+- Pictures are the user's own where one fits, otherwise generated SVG patterns in the site's colours. A pattern does not show the product or person it stands for.
+
+### The user's own pictures
+
+- The window redraws each picture (at most 1920 pixels, WebP), which removes hidden data such as the location, and uploads it to the local library. The server accepts PNG, JPEG, WebP and GIF by content, up to 10 MB. A request names pictures by id, never by path.
+- Pictures belong to the conversation and project they were added to. Nothing offers them to another project.
+- No model sees a picture. `pictures.ts` compares the description with the alternative text and file name on the page, and all words of the shorter one must occur in the longer one. A picture without a description can only become the top picture of the home page.
+- A picture is copied into the project only when a page shows it. The reply names the pictures that were used and those that found no place.
+- A request about nothing but pictures changes the pages without a model call.
+
+### How pages look
+
+`appearance.ts` measures the finished pages at 1280 and 390 pixels: text at the edge, overlaps, faint or tiny text, small or unstyled controls, stretched or blurred pictures, long lines, uneven grids, plain links and flat headings. The result never changes whether a site passes. On a new site the model gets one attempt to correct serious findings in the stylesheet. It is kept only if every test still passes and fewer serious findings are left, otherwise the tested version is put back. What remains is listed in the reply.
 
 ## 3. Security
 
@@ -138,7 +150,7 @@ The good and bad example shops in `core.test.ts` guard the browser test itself: 
 - After a refused file change the website pipeline tries again, so the same question can come up to three times. "Deny and stop the task" ends it at once.
 - Specification parsing is mostly English, with basic Sinhala support. Other languages get model-written questions but weaker extraction.
 - `requirements.ts` reports on websites in detail, on other software only at file level.
-- Browser checks measure function, readability and overflow. They do not judge whether a design looks good. The base stylesheet was judged by eye, on sample pages and recorded runs.
+- Browser checks measure function, readability and overflow. The appearance check finds measurable flaws only. Nothing judges whether a design looks good, or whether a picture shows what its description says. The base stylesheet was judged by eye, on sample pages and recorded runs.
 - There are no installers.
 - Small models vary from run to run. The same request can pass at once, need repairs or end as incomplete. No success rate has been measured.
 - The VS Code extension was exercised against a stand-in server only, not inside VS Code.

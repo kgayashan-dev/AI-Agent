@@ -1,6 +1,8 @@
 import path from 'node:path';
+import type { ProjectPicture } from '../../types.js';
 import { pageTitle } from '../spec.js';
 import { navMarkup, SitePlan } from './contract.js';
+import { bestPicture, showPicture, usesPicture } from './pictures.js';
 
 /** Mechanical HTML corrections that need no judgement, so they never cost a model call. */
 export function normalizeHtml(html: string, page: string, plan: SitePlan, singleFile: boolean): string {
@@ -195,8 +197,11 @@ export interface ImageNeed {
  * Rewrites every image to a local SVG path and lists the files that need to exist. The artwork is
  * generated from this list, so a page can never reference a missing image.
  */
-export function localizeImages(html: string, existing: ReadonlySet<string>): { html: string; needs: ImageNeed[] } {
+export function localizeImages(html: string, existing: ReadonlySet<string>, pictures: ProjectPicture[] = [], once = false): { html: string; needs: ImageNeed[]; copies: ProjectPicture[] } {
   const needs = new Map<string, ImageNeed>();
+  const copies = new Set<ProjectPicture>();
+  const seen = new Set<string>();
+  const taken = new Set(pictures.filter((p) => usesPicture(html, p)).map((p) => p.file));
   let index = 0;
   const out = html.replace(/<img\b[^>]*>/gi, (tag) => {
     index++;
@@ -204,6 +209,20 @@ export function localizeImages(html: string, existing: ReadonlySet<string>): { h
     const alt = tag.match(/\balt=["']([^"']*)["']/i)?.[1]?.trim() ?? '';
     if (/^data:/i.test(src)) return tag;
     const clean = src.replace(/^\.?\//, '').split(/[?#]/)[0];
+    // The model may write the right name with another ending or in another folder.
+    const named = pictures.find((p) => p.file === clean) ?? (existing.has(clean) ? undefined : bestPicture(alt, pictures, taken) ?? bestPicture(path.posix.basename(clean).replace(/\.\w+$/, ''), pictures, taken));
+    if (named && once && seen.has(named.file)) {
+      // The same photo twice on a page looks like a mistake. Something decorative takes its place.
+      const file = `assets/images/pattern-${index}.svg`;
+      if (!existing.has(file)) needs.set(file, { file, title: `Pattern ${index}`, variant: 'category' });
+      return showPicture(tag, { file, source: '', description: '' }).replace(/\balt=(["'])[^"']*\1/i, 'alt=""');
+    }
+    if (named) {
+      seen.add(named.file);
+      taken.add(named.file);
+      if (!existing.has(named.file)) copies.add(named);
+      return showPicture(tag, named);
+    }
     if (clean && !/^(?:https?:)?\/\//i.test(src) && existing.has(clean)) return tag;
     const remote = /^(?:https?:)?\/\//i.test(src) || !clean;
     const base = (remote ? alt || `image-${index}` : path.posix.basename(clean).replace(/\.\w+$/, '')).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || `image-${index}`;
@@ -219,7 +238,7 @@ export function localizeImages(html: string, existing: ReadonlySet<string>): { h
     const withSrc = /\bsrc=/i.test(tag) ? tag.replace(/\bsrc=["'][^"']*["']/i, `src="${file}"`) : tag.replace(/<img\b/i, `<img src="${file}"`);
     return /\balt=/i.test(withSrc) ? withSrc : withSrc.replace(/<img\b/i, `<img alt="${base.replace(/-/g, ' ')}"`);
   });
-  return { html: out, needs: [...needs.values()] };
+  return { html: out, needs: [...needs.values()], copies: [...copies] };
 }
 
 const NAVIGATION_CSS = `

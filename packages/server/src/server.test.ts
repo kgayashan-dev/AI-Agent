@@ -135,3 +135,38 @@ describe('agent runs', () => {
     assert.equal(status, 200, 'the abandoned run was released');
   });
 });
+
+describe('pictures added in the window', () => {
+  const upload = (bytes: Buffer, headers: Record<string, string> = {}) =>
+    new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/api/v1/assets/pictures?name=..%2F..%2Fa.png&description=our%20terrace', headers: { 'content-type': 'image/png', ...headers } }, (res) => {
+        let body = '';
+        res.on('data', (c) => (body += c));
+        res.on('end', () => resolve({ status: res.statusCode!, body }));
+      });
+      req.on('error', reject);
+      req.end(bytes);
+    });
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+
+  it('stores pictures only, for the window only, and up to a size', async () => {
+    const ok = await upload(PNG);
+    assert.equal(ok.status, 201);
+    assert.deepEqual(Object.keys(JSON.parse(ok.body)).sort(), ['id', 'mimeType', 'sizeBytes'], 'no path leaves the server');
+    assert.equal((await upload(Buffer.from('<svg/>'))).status, 400);
+    assert.equal((await upload(PNG, { origin: 'https://evil.example' })).status, 403);
+    assert.equal((await upload(Buffer.concat([PNG, Buffer.alloc(10 * 1024 * 1024)]))).status, 413);
+    assert.deepEqual(await fs.readdir(path.join(root, 'ws', 'Asset-Library', 'photos')).then((f) => f.length), 1);
+  });
+
+  it('accepts ids of stored pictures in a request, never a path', async () => {
+    const { id } = JSON.parse((await upload(PNG)).body);
+    const run = (pictures: unknown) => request('POST', '/api/v1/agent/run', {}, { prompt: 'What is in this photo?', mode: 'agent', model: 'qwen2.5-coder:7b', pictures });
+    assert.equal((await run([{ id: '/etc/hosts', source: '/etc/hosts' }])).status, 400);
+    assert.equal((await run(Array.from({ length: 21 }, () => ({ id })))).status, 400);
+    const done = events((await run([{ id, description: 'our terrace' }])).body);
+    assert.match(done.find((e) => e.type === 'complete').payload.reply, /cannot look at them/);
+    const session = JSON.parse((await request('GET', `/api/v1/sessions/${done.find((e) => e.payload?.sessionId).payload.sessionId}`)).body);
+    assert.deepEqual(session.messages[0].pictures, [{ id, description: 'our terrace' }]);
+  });
+});

@@ -1,4 +1,4 @@
-import { InferenceSettings, ProjectSpecification, SiteFeature } from '../../types.js';
+import { InferenceSettings, ProjectPicture, ProjectSpecification, SiteFeature } from '../../types.js';
 import type { ModelProvider } from '../../models/provider.js';
 import { redactSecrets, wrapUntrustedContent } from '../../security/redactor.js';
 import { buildSpecContextSummary, pageTitle } from '../spec.js';
@@ -63,9 +63,20 @@ function featureRules(features: SiteFeature[], spec: ProjectSpecification): stri
   return rules.length > 0 ? `Required elements, with exactly these ids, classes and attributes:\n${rules.map((r) => `- ${r}`).join('\n')}` : '';
 }
 
+/** The user's own pictures go before generated ones. */
+function pictureRule(pictures: ProjectPicture[], spec: ProjectSpecification, more = false): string {
+  if (pictures.length === 0) return '';
+  return [
+    `The user supplied ${pictures.length === 1 ? 'this picture' : 'these pictures'}. Use each one that fits this page once, with exactly this address:`,
+    ...pictures.map((p) => `- ${p.file}${p.description ? ` shows: ${p.description.slice(0, 160)}` : ''}`),
+    spec.features.includes('product_catalogue') ? 'A product shown in a picture is one of the products on the page.' : '',
+    more ? 'Other pages can use the rest.' : '',
+  ].filter(Boolean).join('\n');
+}
+
 const pageList = (plan: SitePlan) => plan.pages.map((p) => `${pageTitle(p)} = ${p}`).join(', ');
 
-export function homePrompt(spec: ProjectSpecification, plan: SitePlan, page: string): string {
+export function homePrompt(spec: ProjectSpecification, plan: SitePlan, page: string, pictures: ProjectPicture[] = []): string {
   return [
     `Write the complete file ${page} for this website.`,
     buildSpecContextSummary(spec),
@@ -76,11 +87,12 @@ export function homePrompt(spec: ProjectSpecification, plan: SitePlan, page: str
     `Link ${plan.css} in the head and load ${plan.js} with defer. No inline styles and no inline scripts.`,
     featureRules(featuresOn(plan, page), spec),
     `Rules:\n${CONTENT_RULES.map((r) => `- ${r}`).join('\n')}`,
+    pictureRule(pictures, spec, plan.pages.length > 1),
     'Finish the file with </body></html>.',
   ].filter(Boolean).join('\n\n');
 }
 
-export function innerPagePrompt(spec: ProjectSpecification, plan: SitePlan, page: string): string {
+export function innerPagePrompt(spec: ProjectSpecification, plan: SitePlan, page: string, pictures: ProjectPicture[] = []): string {
   return [
     `Write the main content of the "${pageTitle(page)}" page (${page}) of an existing website.`,
     buildSpecContextSummary(spec),
@@ -90,10 +102,11 @@ export function innerPagePrompt(spec: ProjectSpecification, plan: SitePlan, page
     layoutRules(true),
     featureRules(featuresOn(plan, page), spec),
     `Rules:\n${CONTENT_RULES.map((r) => `- ${r}`).join('\n')}`,
+    pictureRule(pictures, spec, page !== plan.pages.at(-1)),
   ].filter(Boolean).join('\n\n');
 }
 
-export function singleFilePrompt(spec: ProjectSpecification, plan: SitePlan, page: string): string {
+export function singleFilePrompt(spec: ProjectSpecification, plan: SitePlan, page: string, pictures: ProjectPicture[] = []): string {
   const js = referenceScript(plan, spec.features);
   return [
     `Write the complete self-contained file ${page}: HTML with its content in <main> and all JavaScript in one <script> element before </body>.`,
@@ -102,6 +115,7 @@ export function singleFilePrompt(spec: ProjectSpecification, plan: SitePlan, pag
     featureRules(featuresOn(plan, page), spec),
     js ? `Working reference code for the required behaviour. Include it and extend it where the requirements ask for more:\n\`\`\`js\n${js}\n\`\`\`` : '',
     `Rules:\n${CONTENT_RULES.map((r) => `- ${r}`).join('\n')}\n- The layout must fit a 390px wide phone without horizontal scrolling.`,
+    pictureRule(pictures, spec),
     'Finish the file with </body></html>.',
   ].filter(Boolean).join('\n\n');
 }
@@ -191,7 +205,7 @@ export function repairPrompt(file: string, current: string, defects: string[], s
   ].filter(Boolean).join('\n\n');
 }
 
-export function modifyPrompt(file: string, current: string, request: string, spec: ProjectSpecification, plan: SitePlan, problems: string[], related: Map<string, string>): string {
+export function modifyPrompt(file: string, current: string, request: string, spec: ProjectSpecification, plan: SitePlan, problems: string[], related: Map<string, string>, pictures: ProjectPicture[] = []): string {
   const isPage = /\.html?$/i.test(file);
   const html = [...related].filter(([f]) => /\.html?$/i.test(f)).map(([, b]) => b).join('\n');
   return [
@@ -199,6 +213,7 @@ export function modifyPrompt(file: string, current: string, request: string, spe
     `Apply the part of this change that belongs in ${file}. Keep all other content, ids, classes and behaviour exactly as they are. Reply with the complete updated file, not a fragment and not a diff.`,
     problems.length > 0 ? `Your previous attempt was rejected:\n${problems.slice(0, 6).map((p) => `- ${p.slice(0, 300)}`).join('\n')}` : '',
     isPage ? `${featureRules(featuresOn(plan, file), spec)}\nRules:\n${CONTENT_RULES.map((r) => `- ${r}`).join('\n')}\nFor a new section use these blocks where they fit:\n${LAYOUT_RULES.slice(1).map((r) => `- ${r}`).join('\n')}` : '',
+    pictureRule(pictures, spec),
     /\.css$/i.test(file) ? `${paletteRule(plan)}\nClasses in the HTML: ${classNames(html).map((c) => `.${c}`).join(' ')}` : '',
     /\.js$/i.test(file) ? `Reference code for the required behaviour:\n\`\`\`js\n${referenceScript(plan, spec.features)}\n\`\`\`` : '',
     `Current ${file}:\n${quoteFile(file, current)}`,

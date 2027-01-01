@@ -55,6 +55,21 @@ async function readJsonBody(req: http.IncomingMessage): Promise<Record<string, u
   return raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
 }
 
+/** Reads a request body, and refuses it as soon as it is larger than allowed. */
+async function readBytes(req: http.IncomingMessage, limit: number): Promise<Buffer | null> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > limit) return null;
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks);
+}
+
+const MAX_PICTURE_BYTES = 10 * 1024 * 1024;
+const MAX_PICTURES = 20;
+
 function sendJson(res: http.ServerResponse, status: number, data: unknown): void {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(data));
@@ -320,6 +335,16 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
         const model = requestedModel === 'auto' ? config.defaultModel : requestedModel;
         const backend = (body.backend as typeof config.defaultBackend) || config.defaultBackend;
 
+        // Only ids of library pictures are accepted, never paths.
+        const wanted = (Array.isArray(body.pictures) ? body.pictures : []) as Array<{ id?: unknown; description?: unknown }>;
+        if (wanted.length > MAX_PICTURES) return sendJson(res, 400, { error: `Please add at most ${MAX_PICTURES} pictures to one message` });
+        const library = wanted.length > 0 ? await assetLibrary.listLibrary({ category: 'photos' }) : [];
+        const pictures = wanted.flatMap(({ id, description }) => {
+          const entry = library.find((e) => e.id === id);
+          return entry ? [{ id: entry.id, source: entry.filePath, description: String(description ?? '').replace(/\s+/g, ' ').trim().slice(0, 160) }] : [];
+        });
+        if (pictures.length < wanted.length) return sendJson(res, 400, { error: 'A picture is no longer in the library. Please add it again.' });
+
         let session = sessionId ? await memory.getSession(sessionId) : null;
         if (!session) {
           session = await memory.createSession(workspaceRoot, generateConversationTitle(prompt), {
@@ -386,7 +411,7 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
         try {
           sendEvent({ type: 'status', payload: { sessionId: session.id }, timestamp: now() });
           const { intent } = decideIntent(prompt, { hasActiveProject: Boolean(session.activeProjectRoot) });
-          const multi = (mode === 'agent' || mode === 'autonomous') && intent === 'new_project_creation' && shouldUseMultiAgent(prompt, strategy);
+          const multi = (mode === 'agent' || mode === 'autonomous') && intent === 'new_project_creation' && pictures.length === 0 && shouldUseMultiAgent(prompt, strategy);
           if (multi) {
             coordinator = new AgentCoordinator(config, models, permissions, artifacts);
             sendEvent({ type: 'status', payload: { phase: 'planning', message: 'Starting specialist agents' }, timestamp: now() });
@@ -426,6 +451,7 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
             await orchestrator.run({
               session,
               userPrompt: prompt,
+              pictures,
               mode,
               manualModel: requestedModel,
               settings: buildInferenceSettings('coding', model, backend),
@@ -530,6 +556,17 @@ export async function startNexoraServer(port = 4242, initialWorkspace = process.
         const category = url.searchParams.get('category') as AssetCategory | undefined;
         const query = url.searchParams.get('query') || undefined;
         return sendJson(res, 200, await assetLibrary.listLibrary({ category, query }));
+      }
+
+      if (req.method === 'POST' && pathname === '/api/v1/assets/pictures') {
+        const bytes = await readBytes(req, MAX_PICTURE_BYTES);
+        if (!bytes) return sendJson(res, 413, { error: 'The picture is larger than 10 MB.' });
+        try {
+          const { id, mimeType, sizeBytes } = await assetLibrary.addPicture(url.searchParams.get('name') ?? '', bytes, url.searchParams.get('description') ?? '');
+          return sendJson(res, 201, { id, mimeType, sizeBytes });
+        } catch (err) {
+          return sendJson(res, 400, { error: (err as Error).message });
+        }
       }
 
       if (req.method === 'POST' && pathname === '/api/v1/assets/import') {

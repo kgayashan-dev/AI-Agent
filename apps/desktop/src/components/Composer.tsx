@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
-import { ArrowUp, Bot, ChevronDown, ClipboardList, Eye, MessageCircle, MessageCircleQuestion, Square, Users, Zap, type LucideIcon } from 'lucide-react';
-import { cx, isEnter, Menu } from './ui.js';
+import { ArrowUp, Bot, ChevronDown, ClipboardList, Eye, ImagePlus, MessageCircle, MessageCircleQuestion, Square, Users, X, Zap, type LucideIcon } from 'lucide-react';
+import type { Attachment } from '../pictures.js';
+import { cx, IconButton, isEnter, Menu } from './ui.js';
 
 export type OperatingMode = 'chat' | 'ask' | 'plan' | 'agent' | 'autonomous' | 'review';
 export type Strategy = 'auto' | 'single' | 'multi';
@@ -36,14 +37,25 @@ interface ComposerProps {
   onModel: (m: string) => void;
   strategy: Strategy;
   onStrategy: (s: Strategy) => void;
+  pictures: Attachment[];
+  /** Pictures are being made ready or sent. */
+  preparing: boolean;
+  onAddPictures: (files: File[]) => void;
+  onDescribePicture: (key: string, description: string) => void;
+  onRemovePicture: (key: string) => void;
 }
+
+/** Only these modes build something a picture can go into. */
+export const usesPictures = (mode: OperatingMode) => mode === 'agent' || mode === 'autonomous';
 
 export function Composer(p: ComposerProps) {
   const input = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), [p.focusKey]);
   const Mode = MODES[p.mode];
   const pill = 'inline-flex h-7 min-w-0 items-center gap-1.5 rounded-lg px-2 text-ui text-muted transition-colors hover:bg-hover hover:text-ink';
-  const canSend = Boolean(p.value.trim()) && !p.running && !p.busyElsewhere;
+  const canSend = Boolean(p.value.trim()) && !p.running && !p.busyElsewhere && !p.preparing;
+  const building = usesPictures(p.mode);
 
   return (
     <form
@@ -53,11 +65,53 @@ export function Composer(p: ComposerProps) {
       }}
       className="rounded-2xl border border-line bg-raised shadow-lg transition-colors focus-within:border-accent"
     >
+      {p.pictures.length > 0 && (
+        <fieldset className="border-b border-line px-3 pb-3 pt-2">
+          <legend className="sr-only">Pictures for the website</legend>
+          <ul className="flex max-h-44 flex-wrap gap-2 overflow-y-auto">
+            {p.pictures.map((a, i) => (
+              <li key={a.key} className="flex w-64 items-center gap-2 rounded-lg border border-line bg-canvas p-1.5">
+                <img src={a.url} alt="" className="h-11 w-11 shrink-0 rounded-md object-cover" />
+                <label className="min-w-0 flex-1 text-xs text-faint">
+                  What picture {i + 1} shows
+                  <input
+                    type="text"
+                    name={`picture-${i + 1}`}
+                    value={a.description}
+                    maxLength={160}
+                    autoComplete="off"
+                    title={a.name}
+                    placeholder="For example: our terrace"
+                    onChange={(e) => p.onDescribePicture(a.key, e.target.value)}
+                    onKeyDown={(e) => {
+                      // Enter here means "done with this field", not "send".
+                      if (!isEnter(e)) return;
+                      e.preventDefault();
+                      input.current?.focus();
+                    }}
+                    className="block w-full truncate bg-transparent text-ui text-ink outline-none placeholder:text-faint"
+                  />
+                </label>
+                <IconButton icon={X} label={`Remove picture ${i + 1}${a.description ? `: ${a.description}` : ''}`} onClick={() => { p.onRemovePicture(a.key); input.current?.focus(); }} />
+              </li>
+            ))}
+          </ul>
+          <p className="pt-2 text-xs text-faint">
+            {building ? 'The description decides where a picture goes. Pictures stay on this computer.' : 'Pictures are sent only in Agent or Autonomous mode.'}
+          </p>
+        </fieldset>
+      )}
       <textarea
         ref={input}
         id="composer"
         value={p.value}
         onChange={(e) => p.onChange(e.target.value)}
+        onPaste={(e) => {
+          const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'));
+          if (!building || files.length === 0) return;
+          e.preventDefault();
+          p.onAddPictures(files);
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) {
             if (!isEnter(e)) return;
@@ -70,6 +124,25 @@ export function Composer(p: ComposerProps) {
         className="composer-input block w-full resize-none bg-transparent px-4 pt-3 text-chat outline-none placeholder:text-faint"
       />
       <div className="flex items-center gap-1 p-2">
+        {building && (
+          <>
+            <input
+              ref={picker}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              multiple
+              hidden
+              aria-hidden
+              tabIndex={-1}
+              onChange={(e) => {
+                p.onAddPictures(Array.from(e.target.files ?? []));
+                // The same file can be chosen again after it was removed.
+                e.target.value = '';
+              }}
+            />
+            <IconButton icon={ImagePlus} label="Add pictures for a website" disabled={p.preparing} onClick={() => picker.current?.click()} />
+          </>
+        )}
         <Menu
           label={`Mode: ${Mode.label}`}
           side="top"

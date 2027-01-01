@@ -14,6 +14,15 @@ export async function call<T = any>(path: string, method = 'GET', body?: unknown
   return data as T;
 }
 
+/** Stores one picture in the local library and returns its id. */
+export async function uploadPicture(picture: { blob: Blob; name: string; description: string }): Promise<string> {
+  const query = new URLSearchParams({ name: picture.name, description: picture.description });
+  const res = await fetch(`${API}/assets/pictures?${query}`, { method: 'POST', headers: { 'Content-Type': picture.blob.type }, body: picture.blob });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error || `Server error ${res.status}`);
+  return data.id;
+}
+
 /** Yields the events of a streaming answer as they arrive. */
 export async function* readEvents(res: Response): AsyncGenerator<any> {
   const reader = res.body!.getReader();

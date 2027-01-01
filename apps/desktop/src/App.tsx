@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, FileDiff, FolderOpen, FolderSearch, PanelLeft, PanelRight, SquarePen, X } from 'lucide-react';
-import { API, call, readEvents } from './api.js';
+import { API, call, readEvents, uploadPicture } from './api.js';
 import { applyEvent, type ChatItem, keepSteps, restoreTimeline } from './chatTimeline.js';
 import { type DiffEntry, groupByFile } from './diff.js';
+import { type Attachment, MAX_PICTURES, prepare, type SentPicture } from './pictures.js';
 import { type AgentActivityItem, AgentActivityPanel } from './components/AgentActivityPanel.js';
 import { ApprovalCard, type ApprovalReq, type ApprovalScope } from './components/ApprovalCard.js';
 import { type ArtifactItem, revealLabel } from './components/ArtifactCard.js';
 import { ArtifactsPanel, PreviewDialog } from './components/ArtifactsPanel.js';
 import { ChangesPanel, Counts } from './components/ChangesPanel.js';
-import { Composer, type OperatingMode, type Strategy } from './components/Composer.js';
+import { Composer, type OperatingMode, type Strategy, usesPictures } from './components/Composer.js';
 import { Conversation } from './components/Conversation.js';
 import { ConversationSidebar, type Page, type SessionSummaryItem } from './components/ConversationSidebar.js';
 import { FilesPanel } from './components/FilesPanel.js';
@@ -80,6 +81,9 @@ function Workspace() {
   const [agents, setAgents] = useState<AgentActivityItem[]>([]);
   const [approval, setApproval] = useState<ApprovalReq | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [attached, setAttached] = useState<Record<string, Attachment[]>>({});
+  const [preparing, setPreparing] = useState(false);
+  const [dropping, setDropping] = useState(false);
   const [suggestion, setSuggestion] = useState('');
   const [notice, setNotice] = useState('');
   const [preview, setPreview] = useState<ArtifactItem | null>(null);
@@ -210,6 +214,7 @@ function Workspace() {
         // A new conversation gets its id now. If it is on screen, it stays there.
         updateRun(() => ({ id: p.sessionId }));
         setDrafts(({ [before]: draft = '', ...rest }) => ({ ...rest, [p.sessionId]: draft }));
+        setAttached(({ [before]: list = [], ...rest }) => ({ ...rest, [p.sessionId]: list }));
         if (shownId.current === before) show({ ...EMPTY, id: p.sessionId });
       }
       void loadSessions().catch(() => {});
@@ -230,9 +235,9 @@ function Workspace() {
   };
   const agentsShown = useRef(false);
 
-  const send = async (text: string, from: View) => {
+  const send = async (text: string, from: View, pictures: SentPicture[] = []) => {
     if (live.current) return;
-    live.current = { ...from, items: [...from.items, { role: 'user', content: text }], status: 'Starting…', since: Date.now() };
+    live.current = { ...from, items: [...from.items, { role: 'user', content: text, ...(pictures.length > 0 ? { pictures } : {}) }], status: 'Starting…', since: Date.now() };
     setRun(live.current);
     setSuggestion('');
     setNotice('');
@@ -243,7 +248,7 @@ function Workspace() {
       const res = await fetch(`${API}/agent/run`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: from.id, prompt: text, mode, model, orchestrationStrategy: strategy }),
+        body: JSON.stringify({ sessionId: from.id, prompt: text, mode, model, orchestrationStrategy: strategy, pictures }),
       });
       if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error || `Server error ${res.status}`);
       for await (const ev of readEvents(res)) {
@@ -269,18 +274,53 @@ function Workspace() {
 
   const sendDraft = () => {
     const text = (drafts[view.id] ?? '').trim();
-    if (!text || run) return;
-    setDrafts((d) => ({ ...d, [view.id]: '' }));
-    void send(text, view);
+    if (!text || run || preparing) return;
+    const list = usesPictures(mode) ? attached[view.id] ?? [] : [];
+    void attempt(async () => {
+      const pictures: SentPicture[] = [];
+      setPreparing(list.length > 0);
+      try {
+        // One after another: each upload updates the same library index.
+        for (const a of list) pictures.push({ id: await uploadPicture(a), description: a.description.trim() });
+      } finally {
+        setPreparing(false);
+      }
+      setDrafts((d) => ({ ...d, [view.id]: '' }));
+      if (list.length > 0) setAttached((all) => ({ ...all, [view.id]: [] }));
+      for (const a of list) URL.revokeObjectURL(a.url);
+      void send(text, view, pictures);
+    });
   };
 
+  const addPictures = (files: File[]) => {
+    const id = view.id;
+    if (files.length === 0) return;
+    void attempt(async () => {
+      setPreparing(true);
+      const problems: string[] = [];
+      const ready: Attachment[] = [];
+      const room = MAX_PICTURES - (attached[id]?.length ?? 0);
+      if (files.length > room) problems.push(`One message can have ${MAX_PICTURES} pictures.`);
+      for (const f of files.slice(0, room)) await prepare(f).then((a) => ready.push(a), (err) => problems.push((err as Error).message));
+      setAttached((all) => ({ ...all, [id]: [...(all[id] ?? []), ...ready] }));
+      setPreparing(false);
+      if (problems.length > 0) throw new Error(problems.join(' '));
+    });
+  };
+
+  const changePictures = (change: (list: Attachment[]) => Attachment[]) => setAttached((all) => ({ ...all, [view.id]: change(all[view.id] ?? []) }));
+
+  // A file dropped beside the target would otherwise replace the whole window.
+  const acceptsDrop = page === 'workspace' && usesPictures(mode);
+  const carriesFiles = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
+
   /** Sends a question again. The stored one goes first, because sending stores it again. */
-  const askAgain = (id: string, text: string) =>
+  const askAgain = (id: string, text: string, pictures = view.items.find((m) => m.id === id)?.pictures) =>
     attempt(async () => {
       await call(`/sessions/${view.id}/messages/${id}?scope=from_here`, 'DELETE');
       const { view: base } = await read(view.id);
       show(base);
-      void send(text, base);
+      void send(text, base, pictures);
     });
 
   const editMessage = (id: string, content: string, regenerate: boolean) => {
@@ -357,7 +397,22 @@ function Workspace() {
   );
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden">
+    <div
+      className="flex h-screen w-screen overflow-hidden"
+      onDragOver={(e) => {
+        if (!carriesFiles(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = acceptsDrop ? 'copy' : 'none';
+        setDropping(acceptsDrop);
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDropping(false)}
+      onDrop={(e) => {
+        if (!carriesFiles(e)) return;
+        e.preventDefault();
+        setDropping(false);
+        if (acceptsDrop) addPictures(Array.from(e.dataTransfer.files));
+      }}
+    >
       {sidebarOpen && (
         <ConversationSidebar
           appName={health.appName || 'NEXORA AI ENGINEER'}
@@ -456,6 +511,7 @@ function Workspace() {
                   <button type="button" className="text-accent-ink hover:underline" onClick={() => void attempt(() => select(run.id))}>Show it</button>
                 </p>
               )}
+              {dropping && <p role="status" className="rounded-xl border border-dashed border-accent px-3 py-2 text-center text-ui text-accent-ink">Drop pictures to use them on your website</p>}
               <Composer
                 value={drafts[view.id] ?? ''}
                 onChange={(text) => setDrafts((d) => ({ ...d, [view.id]: text }))}
@@ -471,6 +527,15 @@ function Workspace() {
                 onModel={setModel}
                 strategy={strategy}
                 onStrategy={setStrategy}
+                pictures={attached[view.id] ?? []}
+                preparing={preparing}
+                onAddPictures={addPictures}
+                onDescribePicture={(key, description) => changePictures((list) => list.map((a) => (a.key === key ? { ...a, description } : a)))}
+                onRemovePicture={(key) => {
+                  const gone = attached[view.id]?.find((a) => a.key === key);
+                  if (gone) URL.revokeObjectURL(gone.url);
+                  changePictures((list) => list.filter((a) => a.key !== key));
+                }}
               />
             </div>
           </>
