@@ -175,6 +175,9 @@ const BASE = `@layer base {
   body > header:not(:has(nav), .site-header) { padding: 2.5rem var(--side) 0; }
   .site-header :is(h1, h2, p), .logo { margin: 0; font-family: var(--font-heading); font-size: 1.35rem; font-weight: 700; letter-spacing: 0; color: var(--heading); text-decoration: none; }
   .logo a, .site-header :is(h1, h2, p) a { color: inherit; text-decoration: none; }
+  /* Many pages wrap the header's content once more, and leave the site name without a class. */
+  :is(.site-header, body > header) > div:only-child:has(> nav) { display: contents; }
+  :is(.site-header, .site-header > div:only-child) > :is(span, strong, a, div):first-child:not(.logo, :has(nav, img)) { font-family: var(--font-heading); font-size: 1.35rem; font-weight: 700; color: var(--heading); text-decoration: none; }
   .logo img { width: auto; height: 2.5rem; }
   nav :is(ul, ol) { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; margin: 0; padding: 0; list-style: none; }
   .site-nav a, header nav a { padding: 0.4rem 0; color: var(--text); font-weight: 500; text-decoration: none; border-bottom: 2px solid transparent; }
@@ -289,6 +292,8 @@ const BASE = `@layer base {
 
   @media (prefers-reduced-motion: no-preference) {
     .btn, button { transition: filter 0.15s, background-color 0.15s; }
+    .grid > :is(.card, article) { transition: transform 0.2s, box-shadow 0.2s; }
+    .grid > :is(.card, article):hover { transform: translateY(-4px); box-shadow: 0 10px 24px rgb(0 0 0 / 0.12); }
   }
 }
 `;
@@ -341,14 +346,17 @@ const covered = (name: string) => COVERED.has(name) || /-(?:grid|card)(?:-|$)/.t
 /** Layout helpers, and names that only a script needs. */
 const WRAPPERS = /^(?:menu-toggle|add-to-cart|container|wrapper|wrap|content|inner|main|section|row|col|active|open|hidden)$/;
 
-/** Classes on the pages that neither the base nor the given rules style. A section's name needs no style: sections have one. */
+/** The large parts of a page. The base lays them out, so names on them need no style of their own. */
+const PARTS = /<(?:section|main|header|footer|body)\b[^>]*>/gi;
+
+/** Classes on the pages that neither the base nor the given rules style. */
 export function uncoveredClasses(html: string, own = ''): string[] {
   const styled = new Set(Array.from(own.matchAll(/\.([a-z][\w-]*)/gi)).map((m) => m[1]));
-  return classNames(html.replace(/<section\b[^>]*>/gi, '')).filter((c) => /^[a-z][\w-]*$/i.test(c) && !covered(c) && !styled.has(c) && !WRAPPERS.test(c));
+  return classNames(html.replace(PARTS, '')).filter((c) => /^[a-z][\w-]*$/i.test(c) && !covered(c) && !styled.has(c) && !WRAPPERS.test(c));
 }
 
 /** Ids on the pages that the base does not style. */
-export const freeIds = (html: string) => Array.from(html.matchAll(/\bid=["']([a-z][\w-]*)["']/gi)).map((m) => m[1]).filter((id) => !BASE.includes(`#${id}`));
+export const freeIds = (html: string) => Array.from(html.replace(PARTS, '').matchAll(/\bid=["']([a-z][\w-]*)["']/gi)).map((m) => m[1]).filter((id) => !BASE.includes(`#${id}`));
 
 /** Top-level blocks of a stylesheet. Null when the braces do not match, which means it was cut off. */
 function blocks(css: string): Array<{ head: string; body: string }> | null {
@@ -371,10 +379,29 @@ function blocks(css: string): Array<{ head: string; body: string }> | null {
 }
 
 /**
- * Keeps the model's rules that may be added to the base. While a site is built these are only rules
- * for its own classes; `any` also allows restyling what the base covers, for a styling request.
+ * What a wish such as "modern animations" may change about the base: decoration, and the properties
+ * that the wish names. Spacing and sizes stay, because a small model sets them without need.
  */
-export function acceptRules(css: string, names: string[], any = false): string | null {
+export function wishedProperties(wishes: string[]): (property: string) => boolean {
+  const text = wishes.join(' ').toLowerCase();
+  const groups: Array<[RegExp, RegExp]> = [
+    [/./, /^(?:transition|animation|transform|box-shadow|text-shadow|text-transform|text-decoration|font-style|border-radius|filter|backdrop-filter)/],
+    [/sticky/, /^(?:position|top|z-index)$/],
+    [/gradient|transparent|glass/, /^background/],
+    [/bigger|larger|smaller|\bfonts?\b/, /^font/],
+    [/cent(?:er|re)d/, /^(?:text-align|justify-|align-|margin)/],
+    [/full[- ]width/, /^(?:width|max-width)$/],
+  ];
+  const allowed = groups.filter(([wish]) => wish.test(text)).map(([, properties]) => properties);
+  return (property) => allowed.some((re) => re.test(property));
+}
+
+/**
+ * Keeps the model's rules that may be added to the base. While a site is built these are only rules
+ * for its own classes; `any` also allows restyling what the base covers, for a styling request. It can
+ * be limited to some properties.
+ */
+export function acceptRules(css: string, names: string[], any: boolean | ((property: string) => boolean) = false): string | null {
   const parsed = blocks(css);
   if (!parsed) return null;
   const mentions = (selector: string) => names.some((n) => new RegExp(`[.#]${n}(?![\\w-])`).test(selector));
@@ -387,7 +414,10 @@ export function acceptRules(css: string, names: string[], any = false): string |
     if (/^@keyframes\b/.test(head)) return `${indent}${head} { ${body.replace(/\s+/g, ' ')} }`;
     // The settings have one place. A second :root block would silently split them.
     if (!head || !body || head.startsWith('@') || /:root|#site-nav|#menu-toggle/.test(head) || body.includes('{')) return '';
-    if (!any && !head.split(',').every(mentions)) return '';
+    if (any !== true && !head.split(',').every(mentions)) {
+      body = any ? body.split(';').filter((d) => any(d.split(':')[0].trim().toLowerCase())).join(';').trim() : '';
+      if (!body) return '';
+    }
     return `${indent}${head.replace(/\s+/g, ' ')} { ${body.replace(/\s+/g, ' ').replace(/;?$/, ';')} }`;
   }).filter(Boolean).join('\n');
   return keep(parsed);

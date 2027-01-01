@@ -40,6 +40,7 @@ export function buildSiteReply(i: SiteReplyInput): string {
     demo.length > 0 ? `${demo.length === 2 ? 'The contact form and checkout are demonstrations' : demo[0] === 'checkout' ? 'The checkout is a demonstration' : 'The contact form is a demonstration'}: nothing is sent or charged.` : '',
     chosen.length > 0 && !i.change ? `You had not specified everything, so I chose: ${chosen.join('; ')}.` : '',
     lookNote(result.browserQa?.appearance, spec.requiredPages.length),
+    result.olderDesign ? 'This site was made before NEXORA had its present design. Say “redesign this website” and I will move it over. Your text stays as it is.' : '',
     pictureNote(result.pictures),
     result.existingFiller.length > 0 ? `The site still has filler text from before that you should replace:\n${bullets(result.existingFiller)}` : '',
     result.standardFiles.length > 0 ? `The model could not get ${result.standardFiles.map((f) => `\`${f}\``).join(' and ')} right in two attempts, so I used NEXORA’s standard version.` : '',

@@ -14,7 +14,8 @@ import {
 } from './generate.js';
 import { composePage, ensureNavigation, ImageNeed, localizeImages, normalizeCss, normalizeHtml, linkCallToAction } from './normalize.js';
 import { onlyPictures, pictureName, placePictures, usesPicture } from './pictures.js';
-import { acceptRules, applyTokens, artPalette, buildStylesheet, freeIds, joinStylesheet, putBaseStyle, splitStylesheet, takeBaseStyle, trimPageStyles, uncoveredClasses } from './stylesheet.js';
+import { arrangePages, isArtwork, onlyNewDesign, wantsNewDesign } from './redesign.js';
+import { acceptRules, applyTokens, artPalette, buildStylesheet, freeIds, joinStylesheet, putBaseStyle, splitStylesheet, takeBaseStyle, trimPageStyles, uncoveredClasses, wishedProperties } from './stylesheet.js';
 
 export interface SitePipelineOptions {
   spec: ProjectSpecification;
@@ -41,6 +42,8 @@ export interface SitePipelineResult {
   standardFiles: string[];
   /** Filler text that a changed project already contained. */
   existingFiller: string[];
+  /** The site still has its stylesheet from before the application had its own, and it shows. */
+  olderDesign: boolean;
   /** The user's pictures: what the pages show, and what found no place. */
   pictures: { shown: string[]; unused: string[] };
   verified: boolean;
@@ -92,7 +95,7 @@ export class SitePipeline {
     this.scheduler.syncCompletedFiles(existing);
     for (const t of this.scheduler.getAllTasks()) t.attempts = 3;
     const result = await this.verifyAndRepair();
-    return { ...result, filesWritten: [], scheduler: this.scheduler, restored: false, standardFiles: [], existingFiller: [], pictures: { shown: [], unused: [] } };
+    return { ...result, filesWritten: [], scheduler: this.scheduler, restored: false, standardFiles: [], existingFiller: [], olderDesign: false, pictures: { shown: [], unused: [] } };
   }
 
   async run(): Promise<SitePipelineResult> {
@@ -114,28 +117,31 @@ export class SitePipeline {
 
     let changeFiles: string[] = [];
     let satisfied: string | undefined;
+    let redesigned = false;
     if (this.o.change) {
-      satisfied = await this.alreadyPresent(this.o.change);
+      redesigned = await this.redesign(this.o.change);
+      if (!redesigned) satisfied = await this.alreadyPresent(this.o.change);
       const placed = await this.placePictures(this.o.change);
-      const done = placed.length > 0 && onlyPictures(this.o.change, this.fresh, this.plan.pages) && (await this.pictureUse(this.fresh)).unused.length === 0;
-      if (done) this.o.onStatus('planning', `Pictures go into: ${placed.join(', ')}`);
+      const done = (redesigned && onlyNewDesign(this.o.change)) || placed.length > 0 && onlyPictures(this.o.change, this.fresh, this.plan.pages) && (await this.pictureUse(this.fresh)).unused.length === 0;
+      if (done && placed.length > 0) this.o.onStatus('planning', `Pictures go into: ${placed.join(', ')}`);
       if (!satisfied && !done) changeFiles = await this.selectChangeFiles(this.o.change, preexisting, [...absent]);
       if (!done) this.o.onStatus('planning', changeFiles.length > 0 ? `Files to change: ${changeFiles.join(', ')}` : 'No existing file needs to change');
     }
 
     await this.generatePending();
     if (this.o.change) {
-      await this.restyle(this.o.change);
+      if (!redesigned) await this.restyle(this.o.change);
       for (const f of changeFiles) await this.modify(f, this.o.change);
     }
     await this.placePictures(this.o.change ?? this.o.spec.statements.join('\n'));
     await this.refreshNavigation();
 
     let result = await this.verifyAndRepair();
-    if (!this.o.change && result.verified && result.browserQa) result.browserQa = await this.improveLooks(result.browserQa);
-    let changeEvidence = satisfied
+    if ((!this.o.change || redesigned) && result.verified && result.browserQa) result.browserQa = await this.improveLooks(result.browserQa);
+    const newLook = redesigned && onlyNewDesign(this.o.change!) ? { status: 'verified' as const, detail: `New design applied to: ${[...this.written].filter((f) => isHtml(f) || isCss(f)).sort().join(', ')}` } : undefined;
+    let changeEvidence = newLook ?? (satisfied
       ? { status: 'verified' as const, detail: satisfied }
-      : this.o.change ? await this.confirmChange(this.o.change, before) : undefined;
+      : this.o.change ? await this.confirmChange(this.o.change, before) : undefined);
     if (changeEvidence?.status === 'failed' && result.verified) {
       this.o.onStatus('correcting', changeEvidence.detail);
       this.o.onTaskStatus('correcting');
@@ -150,7 +156,38 @@ export class SitePipeline {
       restored = await this.restore(before);
     }
     if (changeEvidence?.status === 'failed') result.defects.push({ file: changeFiles[0] ?? this.plan.pages[0], code: 'requirement', message: changeEvidence.detail });
-    return { ...result, verified, filesWritten: [...this.written], scheduler: this.scheduler, restored, changeEvidence, standardFiles: [...this.standard], existingFiller: [...this.knownFiller], pictures: await this.pictureUse(this.fresh) };
+    return { ...result, verified, filesWritten: [...this.written], scheduler: this.scheduler, restored, changeEvidence, standardFiles: [...this.standard], existingFiller: [...this.knownFiller], olderDesign: Boolean(result.browserQa?.appearance?.some(isSerious)) && (await this.hasOlderDesign()), pictures: await this.pictureUse(this.fresh) };
+  }
+
+  // ---- older sites ---------------------------------------------------------------------------
+
+  /** A site made here before there was a base stylesheet. Sites from elsewhere keep their own. */
+  private async hasOlderDesign(): Promise<boolean> {
+    if (this.o.spec.singleFile) return false;
+    const css = await this.read(this.plan.css);
+    return css !== null && !splitStylesheet(css) && (/\/\* Navigation: a row on wide screens/.test(css) || (await this.artwork()).length > 0);
+  }
+
+  private async artwork(): Promise<Array<{ file: string; svg: string }>> {
+    const out: Array<{ file: string; svg: string }> = [];
+    for (const file of (await listProjectFiles(this.o.root)).filter((f) => /\.svg$/i.test(f))) {
+      const svg = (await this.read(file)) ?? '';
+      if (isArtwork(svg)) out.push({ file, svg });
+    }
+    return out;
+  }
+
+  /** Gives an older site the present design: stylesheet, blocks and pictures. No model is involved. */
+  private async redesign(request: string): Promise<boolean> {
+    if (!wantsNewDesign(request) || !(await this.hasOlderDesign())) return false;
+    this.o.onStatus('generating', `Moving the site to the present design: ${this.plan.pages.length} pages and ${this.plan.css}`);
+    const arranged = await arrangePages(htmlOnly(await this.readRequired()));
+    if (!(await this.write(this.plan.css, buildStylesheet(this.plan.design)))) return false;
+    for (const [file, html] of arranged) await this.write(file, html);
+    for (const { file, svg } of await this.artwork()) {
+      await this.writeImage({ file, title: svg.match(/<title>([^<]*)<\/title>/)?.[1] ?? '', variant: /hero|banner|cover/i.test(file) ? 'hero' : 'category' });
+    }
+    return true;
   }
 
   // ---- pictures of the user -------------------------------------------------------------------
@@ -280,12 +317,12 @@ export class SitePipeline {
     const wishes = this.wishes();
     if (!fixing && classes.length === 0 && wishes.length === 0) return joinStylesheet(base.base, base.own);
     const prompt = fixing ? fixStylesPrompt(this.plan, html, base.own, defects) : addStylesPrompt(this.plan, html, classes, wishes);
-    const rules = await this.styleRules(prompt, [...classes, ...freeIds(html)], fixing || wishes.length > 0);
+    const rules = await this.styleRules(prompt, [...classes, ...freeIds(html)], fixing || (wishes.length > 0 && wishedProperties(wishes)));
     if (rules === null) return null;
     return joinStylesheet(base.base, fixing ? rules : `${base.own}\n${rules}`);
   }
 
-  private async styleRules(prompt: string, names: string[], any: boolean): Promise<string | null> {
+  private async styleRules(prompt: string, names: string[], any: Parameters<typeof acceptRules>[2]): Promise<string | null> {
     const reply = await generateText(this.o.provider, this.o.settings, prompt, this.o.signal);
     const { code, incomplete } = extractCode(reply.text, '.css', reply.truncated);
     return !code || incomplete || REDACTED.test(code) ? null : acceptRules(code, names, any);
@@ -319,7 +356,8 @@ export class SitePipeline {
   private async modifyStyles(file: string, sheet: { base: string; own: string }, request: string, problems: string[]): Promise<void> {
     const html = [...htmlOnly(await this.readRequired()).values()].join('\n');
     const classes = uncoveredClasses(html, sheet.own);
-    const styling = STYLE_REQUEST.test(request);
+    // Colours are design settings. What is left of the request decides whether the base may be restyled.
+    const styling = STYLE_REQUEST.test(this.recolouredSite ? request.replace(/\b(?:colou?rs?|theme|background)\b/gi, '') : request);
     if (classes.length === 0 && (!styling || (this.recolouredSite && onlyColours(request)))) return;
     for (let attempt = 1; attempt <= 2; attempt++) {
       this.throwIfAborted();
@@ -421,8 +459,8 @@ export class SitePipeline {
 
   // ---- verification --------------------------------------------------------------------------
 
-  private testInBrowser(patience: number): Promise<BrowserQaReport> {
-    return (this.o.browserQa ?? runWebsiteBrowserQa)(this.o.root, this.o.screenshotDir, {
+  private testInBrowser(patience: number, screenshots = this.o.screenshotDir): Promise<BrowserQaReport> {
+    return (this.o.browserQa ?? runWebsiteBrowserQa)(this.o.root, screenshots, {
       patience,
       pages: this.plan.pages,
       features: this.o.spec.features,
@@ -448,8 +486,17 @@ export class SitePipeline {
     if (rules && (await this.write(this.plan.css, joinStylesheet(sheet.base, rules))) && (await this.defects()).length === 0) {
       this.o.onTaskStatus('testing');
       this.o.onStatus('testing', 'Testing the improved look');
-      const next = await this.testInBrowser(1);
-      if (next.passed && next.appearance && next.appearance.filter(isSerious).length < wrong.length) return next;
+      // Pictures of a rejected attempt must not replace those of the version that is kept.
+      const trial = `${this.o.screenshotDir}-trial`;
+      try {
+        const next = await this.testInBrowser(1, trial);
+        if (next.passed && next.appearance && next.appearance.filter(isSerious).length < wrong.length) {
+          await fs.cp(trial, this.o.screenshotDir, { recursive: true }).catch(() => {});
+          return { ...next, screenshots: next.screenshots.map((f) => path.join(this.o.screenshotDir, path.basename(f))) };
+        }
+      } finally {
+        await fs.rm(trial, { recursive: true, force: true });
+      }
     }
     this.o.onStatus('correcting', 'The correction did not help; keeping the tested version');
     await this.call('write_file', { path: this.plan.css, content: stored }, `Restoring ${this.plan.css}`, this.plan.css);

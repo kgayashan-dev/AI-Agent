@@ -22,7 +22,7 @@ Details and root causes: [docs/TECHNICAL_AUDIT.md](docs/TECHNICAL_AUDIT.md). Rec
 | VS Code extension | Yes | Stand-in server only | No | Not run in VS Code |
 | Model comparison (P4), repository engineering (P5) | Not started | - | - | - |
 
-Automated tests on the final code: **124 of 124 pass** (core 108, server 8, desktop 8), after a full `npm run build`. The desktop check typed one request into the real Electron window, on a copy of the user's data, and it finished with a tested file and no console errors.
+Automated tests on the final code: **131 of 131 pass** (core 115, server 8, desktop 8), after a full `npm run build`. The desktop check typed one request into the real Electron window, on a copy of the user's data, and it finished with a tested file and no console errors.
 
 Live runs were made once per scenario with `qwen2.5-coder:7b`. They are not a success rate.
 
@@ -42,7 +42,8 @@ Live runs were made once per scenario with `qwen2.5-coder:7b`. They are not a su
 - The model builds pages from a fixed set of blocks and adds rules only for classes the base does not cover. In the live runs with `qwen2.5-coder:7b` it needed none.
 - A colour change is applied without a model call and also redraws the generated pictures.
 - Live runs: business site with two later changes (once), shop (three times), restaurant (twice), tip calculator (once). All passed their browser tests; only the last shop run used the final code. Looking at the pages showed flaws the tests had missed (an invisible button in the closing band, tiny filter buttons, a ragged product grid, olive taken from the name "Olive Court", a cart below the footer). Each has a regression test now.
-- Sites made by earlier versions keep their stylesheet.
+- Sites made by earlier versions keep their stylesheet until the user asks for a new look. Then they are moved to the present design without a model (added 1 January 2027, after a user's older site showed dark text on navy and maroon pictures). Checked on a copy of that site.
+- The same three messages were then run live on the new code, twice. The first run showed a site name above the menu, white gaps beside the sections and a small main heading, all from rules the model added for "modern animations", and "charcoal" was ignored. The second run shows none of these. Its reply warned about a small heading that was only the site name in the header. Each has a regression test.
 
 ## Own pictures and appearance check (1 January 2027)
 

@@ -5,7 +5,7 @@ import { normalizeCss, normalizeHtml } from './agent/site/normalize.js';
 import { planSite } from './agent/site/contract.js';
 import { onlyColours } from './agent/site/pipeline.js';
 import {
-  acceptRules, applyTokens, buildStylesheet, contrast, DesignInput, designTokens, putBaseStyle, splitStylesheet, takeBaseStyle, trimPageStyles, uncoveredClasses,
+  acceptRules, applyTokens, buildStylesheet, contrast, DesignInput, designTokens, putBaseStyle, splitStylesheet, takeBaseStyle, trimPageStyles, uncoveredClasses, wishedProperties,
 } from './agent/site/stylesheet.js';
 import { colorHex, mergeProjectSpecification } from './agent/spec.js';
 import { chromium } from 'playwright';
@@ -94,6 +94,42 @@ describe('rules added by the model', () => {
     assert.match(kept, /^\.board \{ display:grid;gap:1rem; \}\n@media \(max-width:600px\) \{\n {2}\.board \{ gap:0; \}\n\}$/);
     assert.match(acceptRules('.hero{color:red} #site-nav{display:none}', [], true)!, /^\.hero \{ color:red; \}$/, 'a styling request may restyle the base, but not hide the menu');
     assert.equal(acceptRules('.board { color: red; } .tile { col', ['board', 'tile']), null, 'a cut-off reply is not used');
+  });
+
+  it('leaves spacing and sizes alone when the user wishes for animations', () => {
+    const reply = '.site-main { padding: 2rem; } .hero-text { text-align: center; transition: transform 0.3s; } .hero-text h1 { font-size: 2rem; } .tile { padding: 1rem; } @keyframes rise { from { transform: translateY(1rem); } }';
+    const kept = acceptRules(reply, ['tile'], wishedProperties(['Responsive navigation and modern animations']))!;
+    assert.match(kept, /^\.hero-text \{ transition: transform 0\.3s; \}$/m);
+    assert.match(kept, /^\.tile \{ padding: 1rem; \}$/m);
+    assert.match(kept, /@keyframes rise/);
+    assert.doesNotMatch(kept, /site-main|h1|center/);
+    assert.match(acceptRules('.hero h1 { font-size: 5rem; padding: 0; }', [], wishedProperties(['larger headings']))!, /\{ font-size: 5rem; \}/);
+    assert.deepEqual(uncoveredClasses('<body class="page"><header class="top"></header><main class="site-main"><div class="board"></div></main></body>'), ['board']);
+  });
+
+  it('knows charcoal', () => {
+    const spec = mergeProjectSpecification(undefined, 'I need a professional website for a company. Use a premium maroon, white and charcoal colour theme.')!;
+    assert.deepEqual(spec.colors, ['maroon', 'white', 'charcoal']);
+    assert.equal(design(['maroon', 'white', 'charcoal']).get('--accent'), colorHex('charcoal'));
+  });
+
+  it('puts the name of the site beside the menu when the header is wrapped once more', async () => {
+    const nav = '<nav id="site-nav" class="site-nav"><a href="a.html">Home</a><a href="b.html">About</a></nav>';
+    const browser = await chromium.launch();
+    try {
+      const tab = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      for (const header of [`<div class="container"><span>Site name</span>${nav}</div>`, `<span>Site name</span>${nav}`, `<div class="container"><a href="/">Site name</a>${nav}</div>`, `<div class="logo">Site name</div>${nav}`]) {
+        await tab.setContent(`<!DOCTYPE html><html><head><style>${buildStylesheet([...design(['navy'])])}</style></head><body><header class="site-header">${header}</header></body></html>`);
+        const [name, menu, size] = (await tab.evaluate(`(() => {
+          const el = [...document.querySelectorAll('header *')].find((e) => e.children.length === 0 && e.textContent === 'Site name');
+          const middle = (e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
+          return [middle(el), middle(document.querySelector('nav')), parseFloat(getComputedStyle(el).fontSize)];
+        })()`)) as [number, number, number];
+        assert.ok(Math.abs(name - menu) < 4 && size > 20, `${header}: ${name} and ${menu}, ${size}px`);
+      }
+    } finally {
+      await browser.close();
+    }
   });
 
   it('keeps the base styles of a single page apart from the page', () => {
